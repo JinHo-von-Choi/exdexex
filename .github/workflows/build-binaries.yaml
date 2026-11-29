@@ -1,6 +1,6 @@
 name: Build packaged binaries
 
-on: [push, pull_request, create]
+on: [push, pull_request]
 
 jobs:
   build-linux:
@@ -34,14 +34,14 @@ jobs:
       run: npm run prebuild-linux
     - name: Test application startup dependencies
       run: npm --prefix prebuild-src test
-    - name: Build for x64
-      run: ./node_modules/.bin/electron-builder build -l --x64
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    - name: Build for x64 (AppImage and deb)
+      run: ./node_modules/.bin/electron-builder build -l --x64 --publish never
     - uses: actions/upload-artifact@v4
       with:
-        name: Linux-AppImages
-        path: dist/*.AppImage
+        name: Linux-x64
+        path: |
+          dist/*.AppImage
+          dist/*.deb
         if-no-files-found: error
 
   build-linux-armv7l:
@@ -72,14 +72,15 @@ jobs:
     - name: Build for armv7l
       run: |
         docker run --rm --platform linux/arm/v7 \
-          -e GH_TOKEN=${{ secrets.GITHUB_TOKEN }} \
           -v "$PWD":/work -w /work \
           node:22-bookworm \
-          bash -lc "npm install --ignore-scripts && ./node_modules/.bin/electron-builder build -l --armv7l"
+          bash -lc "apt-get update && apt-get install -y --no-install-recommends ruby binutils && gem install --no-document fpm && npm install --ignore-scripts && USE_SYSTEM_FPM=true ./node_modules/.bin/electron-builder build -l --armv7l --publish never"
     - uses: actions/upload-artifact@v4
       with:
-        name: Linux-armv7l-AppImage
-        path: dist/*.AppImage
+        name: Linux-armv7l
+        path: |
+          dist/*.AppImage
+          dist/*.deb
         if-no-files-found: error
 
   build-linux-arm64:
@@ -109,14 +110,15 @@ jobs:
     - name: Build for arm64
       run: |
         docker run --rm --platform linux/arm64 \
-          -e GH_TOKEN=${{ secrets.GITHUB_TOKEN }} \
           -v "$PWD":/work -w /work \
           node:24-bookworm \
-          bash -lc "npm install --ignore-scripts && ./node_modules/.bin/electron-builder build -l --arm64"
+          bash -lc "apt-get update && apt-get install -y --no-install-recommends ruby binutils && gem install --no-document fpm && npm install --ignore-scripts && USE_SYSTEM_FPM=true ./node_modules/.bin/electron-builder build -l --arm64 --publish never"
     - uses: actions/upload-artifact@v4
       with:
-        name: Linux-arm64-AppImage
-        path: dist/*.AppImage
+        name: Linux-arm64
+        path: |
+          dist/*.AppImage
+          dist/*.deb
         if-no-files-found: error
 
   build-windows:
@@ -138,9 +140,7 @@ jobs:
     - name: npm install
       run: npm install
     - name: npm build
-      run: npm run build-windows
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: npm run build-windows -- --publish never
     - uses: actions/upload-artifact@v4
       with:
         name: Windows-Installer
@@ -172,11 +172,26 @@ jobs:
     - name: npm install
       run: npm install
     - name: npm build
-      run: npm run build-darwin
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: npm run build-darwin -- --publish never
     - uses: actions/upload-artifact@v4
       with:
         name: MacOS-Image
         path: dist/*.dmg
         if-no-files-found: error
+
+  # Pushing a tag like v0.1.0 publishes a GitHub release with every installer and AppImage
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build-linux, build-linux-armv7l, build-linux-arm64, build-windows, build-darwin]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        path: release
+        merge-multiple: true
+    - name: Publish GitHub release
+      run: gh release create "$GITHUB_REF_NAME" release/* --repo "$GITHUB_REPOSITORY" --title "exDEXex $GITHUB_REF_NAME" --generate-notes
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
