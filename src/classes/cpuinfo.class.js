@@ -146,6 +146,7 @@ class Cpuinfo {
                     // Fail silently, DOM element is probably getting refreshed (new theme, etc)
                 }
             });
+        }).catch(() => {}).finally(() => {
             this.updatingCPUload = false;
         });
     }
@@ -168,6 +169,7 @@ class Cpuinfo {
             } catch(e) {
                 // See above notice
             }
+        }).catch(() => {}).finally(() => {
             this.updatingCPUspeed = false;
         });
     }
@@ -180,6 +182,7 @@ class Cpuinfo {
             } catch(e) {
                 // See above notice
             }
+        }).catch(() => {}).finally(() => {
             this.updatingCPUtasks = false;
         });
     }

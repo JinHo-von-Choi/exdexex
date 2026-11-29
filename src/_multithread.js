@@ -54,21 +54,25 @@ if (cluster.isMaster) {
             return;
         }
 
+        // Failures are sent back too, otherwise the caller waits forever
+        const reply = (res, error) => {
+            if (e.sender && !e.sender.isDestroyed()) {
+                e.sender.send("systeminformation-reply-"+id, res, error);
+            }
+        };
+        const runHere = callArgs => {
+            Promise.resolve().then(() => si[type](...callArgs))
+                .then(res => reply(res))
+                .catch(err => reply(undefined, String((err && err.message) || err)));
+        };
+
         if (args.length > 1 || workers.length <= 0) {
-            si[type](...args).then(res => {
-                if (e.sender) {
-                    e.sender.send("systeminformation-reply-"+id, res);
-                }
-            });
+            runHere(args);
         } else {
             queue[id] = e.sender;
             if (!dispatch(type, id, args[0])) {
                 delete queue[id];
-                si[type](args[0]).then(res => {
-                    if (e.sender && !e.sender.isDestroyed()) {
-                        e.sender.send("systeminformation-reply-"+id, res);
-                    }
-                });
+                runHere([args[0]]);
             }
         }
     });
@@ -77,7 +81,7 @@ if (cluster.isMaster) {
         msg = JSON.parse(msg);
         try {
             if (queue[msg.id] && !queue[msg.id].isDestroyed()) {
-                queue[msg.id].send("systeminformation-reply-"+msg.id, msg.res);
+                queue[msg.id].send("systeminformation-reply-"+msg.id, msg.res, msg.error);
                 delete queue[msg.id];
             }
         } catch(e) {
@@ -92,10 +96,15 @@ if (cluster.isMaster) {
 
     process.on("message", msg => {
         msg = JSON.parse(msg);
-        si[msg.type](msg.arg).then(res => {
+        Promise.resolve().then(() => si[msg.type](msg.arg)).then(res => {
             process.send(JSON.stringify({
                 id: msg.id,
                 res
+            }));
+        }).catch(err => {
+            process.send(JSON.stringify({
+                id: msg.id,
+                error: String((err && err.message) || err)
             }));
         });
     });

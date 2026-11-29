@@ -218,23 +218,49 @@ function waitForFonts() {
 function initSystemInformationProxy() {
     const { nanoid } = require("nanoid/non-secure");
 
+    // Identical calls that are still running share one request: on busy machines some
+    // calls (e.g. networkConnections, processes) take longer than the polling interval
+    // and would otherwise pile up until every worker is stuck. Calls that never answer
+    // are rejected after siCallTimeout so pollers can try again.
+    const siCallTimeout = 60000;
+    const siPending = new Map();
+
     window.si = new Proxy({}, {
         apply: () => { throw new Error("Cannot use sysinfo proxy directly as a function") },
         set: () => { throw new Error("Cannot set a property on the sysinfo proxy") },
         get: (target, prop, receiver) => {
             return function (...args) {
-                let callback = (typeof args[args.length - 1] === "function") ? true : false;
+                let callback = (typeof args[args.length - 1] === "function") ? args.pop() : null;
+                let key = prop + ":" + JSON.stringify(args);
 
-                return new Promise((resolve, reject) => {
-                    let id = nanoid();
-                    ipc.once("systeminformation-reply-" + id, (e, res) => {
-                        if (callback) {
-                            args[args.length - 1](res);
-                        }
-                        resolve(res);
+                let promise = siPending.get(key);
+                if (!promise) {
+                    promise = new Promise((resolve, reject) => {
+                        let id = nanoid();
+                        let channel = "systeminformation-reply-" + id;
+                        let timer = setTimeout(() => {
+                            ipc.removeAllListeners(channel);
+                            reject(new Error(`systeminformation.${String(prop)} timed out`));
+                        }, siCallTimeout);
+                        ipc.once(channel, (e, res, error) => {
+                            clearTimeout(timer);
+                            if (typeof error === "string") {
+                                reject(new Error(`systeminformation.${String(prop)}: ${error}`));
+                            } else {
+                                resolve(res);
+                            }
+                        });
+                        ipc.send("systeminformation-call", prop, id, ...args);
+                    }).finally(() => {
+                        siPending.delete(key);
                     });
-                    ipc.send("systeminformation-call", prop, id, ...args);
-                });
+                    siPending.set(key, promise);
+                }
+
+                if (callback) {
+                    promise.then(res => callback(res), () => {});
+                }
+                return promise;
             };
         }
     });
@@ -441,7 +467,7 @@ async function initUI() {
 
     getDisplayName().then(user => {
         if (user) {
-            greeter.innerHTML += `Welcome back, <em>${user}</em>`;
+            greeter.innerHTML += `Welcome back, <em>${window._escapeHtml(String(user))}</em>`;
         } else {
             greeter.innerHTML += "Welcome back";
         }
