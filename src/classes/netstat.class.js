@@ -30,10 +30,8 @@ class Netstat {
         this.failedAttempts = {};
         this.runsBeforeGeoIPUpdate = 0;
 
-        this._httpsAgent = new require("https").Agent({
-            keepAlive: false,
-            maxSockets: 10
-        });
+        // Result of the HTTPS reachability check used when the TCP ping is blocked
+        this._httpsCheck = {ok: false, at: 0};
 
         // Init updaters
         this.updateInfo();
@@ -48,12 +46,19 @@ class Netstat {
         let geolite2 = require("geolite2-redist");
         let maxmind = require("maxmind");
         geolite2.downloadDbs(require("path").join(require("@electron/remote").app.getPath("userData"), "geoIPcache")).then(() => {
-           geolite2.open('GeoLite2-City', path => {
+            return geolite2.open('GeoLite2-City', path => {
                 return maxmind.open(path);
-            }).catch(e => {throw e}).then(lookup => {
-                this.geoLookup = lookup;
-                this.lastconn.finished = true;
             });
+        }).then(lookup => {
+            this.geoLookup = lookup;
+        }).catch(e => {
+            // Without the GeoIP database the globe shows no location, but the external IP
+            // lookup and the online check still run
+            let electron = require("electron");
+            electron.ipcRenderer.send("log", "note", "NetStat: Could not load the GeoIP database");
+            electron.ipcRenderer.send("log", "debug", `Error: ${e}`);
+        }).finally(() => {
+            this.lastconn.finished = true;
         });
     }
     updateInfo() {
@@ -105,41 +110,43 @@ class Netstat {
                 offline = true;
             } else {
                 if (this.runsBeforeGeoIPUpdate === 0 && this.lastconn.finished) {
-                    this.lastconn = require("https").get({host: "myexternalip.com", port: 443, path: "/json", localAddress: net.ip4, agent: this._httpsAgent}, res => {
-                        let rawData = "";
-                        res.on("data", chunk => {
-                            rawData += chunk;
-                        });
-                        res.on("end", () => {
-                            try {
-                                let data = JSON.parse(rawData);
-                                this.ipinfo = {
-                                    ip: data.ip,
-                                    geo: this.geoLookup.get(data.ip).location
-                                };
+                    // fetch() goes through Chromium's network stack, which follows the
+                    // system proxy configuration
+                    this.lastconn = {finished: false};
+                    fetch("https://myexternalip.com/json", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(res => {
+                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                        return res.json();
+                    }).then(data => {
+                        let record = this.geoLookup.get(data.ip);
+                        this.ipinfo = {
+                            ip: data.ip,
+                            geo: (record && record.location) ? record.location : null
+                        };
 
-                                let ip = this.ipinfo.ip;
-                                document.querySelector("#mod_netstat_innercontainer > div:nth-child(2) > h2").innerHTML = window._escapeHtml(ip);
+                        document.querySelector("#mod_netstat_innercontainer > div:nth-child(2) > h2").innerText = String(data.ip);
 
-                                this.runsBeforeGeoIPUpdate = 10;
-                            } catch(e) {
-                                this.failedAttempts[e] = (this.failedAttempts[e] || 0) + 1;
-                                if (this.failedAttempts[e] > 2) return false;
-                                console.warn(e);
-                                console.info(rawData.toString());
-                                let electron = require("electron");
-                                electron.ipcRenderer.send("log", "note", "NetStat: Error parsing data from myexternalip.com");
-                                electron.ipcRenderer.send("log", "debug", `Error: ${e}`);
-                            }
-                        });
-                    }).on("error", e => {
-                        // Drop it
+                        this.runsBeforeGeoIPUpdate = 10;
+                    }).catch(e => {
+                        this.failedAttempts[e] = (this.failedAttempts[e] || 0) + 1;
+                        if (this.failedAttempts[e] > 2) return;
+                        let electron = require("electron");
+                        electron.ipcRenderer.send("log", "note", "NetStat: Could not get the external IP from myexternalip.com");
+                        electron.ipcRenderer.send("log", "debug", `Error: ${e}`);
+                    }).finally(() => {
+                        this.lastconn = {finished: true};
                     });
                 } else if (this.runsBeforeGeoIPUpdate !== 0) {
                     this.runsBeforeGeoIPUpdate = this.runsBeforeGeoIPUpdate - 1;
                 }
 
                 let p = await this.ping(window.settings.pingAddr || "1.1.1.1", 80, net.ip4).catch(() => { offline = true });
+
+                // Networks that block direct connections (e.g. behind a proxy) still count
+                // as online when an HTTPS request gets through. Checked at most every 15s.
+                if (offline) {
+                    offline = !(await this.httpsReachable());
+                    p = null;
+                }
 
                 this.offline = offline;
                 if (offline) {
@@ -148,10 +155,18 @@ class Netstat {
                     document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = "--ms";
                 } else {
                     document.querySelector("#mod_netstat_innercontainer > div:first-child > h2").innerHTML = "ONLINE";
-                    document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = Math.round(p)+"ms";
+                    document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = (p === null) ? "--ms" : Math.round(p)+"ms";
                 }
             }
         });
+    }
+    async httpsReachable() {
+        if (Date.now() - this._httpsCheck.at < 15000) return this._httpsCheck.ok;
+        let ok = await fetch("https://myexternalip.com/json", {method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000)})
+            .then(res => res.status > 0)
+            .catch(() => false);
+        this._httpsCheck = {ok, at: Date.now()};
+        return ok;
     }
     ping(target, port, local) {
         return new Promise((resolve, reject) => {
