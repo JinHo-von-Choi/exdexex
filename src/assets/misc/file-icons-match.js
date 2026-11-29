@@ -3,7 +3,7 @@
  * This is script-generated code, however, so it might disqualify
  * See file-icons-generator.js at root dir of git tree
 */
-function matchIcon(filename) {
+function matchDirectoryIcon(filename) {
     if (/^APLSource$/.test(filename)) { return "acre"; }
     if (/^\.acre$/.test(filename)) { return "acre"; }
     if (/^\.agda$/i.test(filename)) { return "agda"; }
@@ -56,6 +56,8 @@ function matchIcon(filename) {
     if (/^\.vscode$/i.test(filename)) { return "vs"; }
     if (/^\.wine$/i.test(filename)) { return "wine"; }
     if (/^\.yarn$/i.test(filename)) { return "yarn"; }
+}
+function matchIcon(filename) {
     if (/\.bsl$/i.test(filename)) { return "1c"; }
     if (/\.sdbl$/i.test(filename)) { return "1c"; }
     if (/\.os$/i.test(filename)) { return "1c"; }
@@ -2414,3 +2416,4 @@ function matchIcon(filename) {
     if (/\.mud$/i.test(filename)) { return "zork"; }
 }
 module.exports = matchIcon;
+module.exports.directory = matchDirectoryIcon;

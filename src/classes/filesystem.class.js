@@ -174,65 +174,65 @@ class FilesystemDisplay {
                     this.setFailedState();
                 }
             });
+            if (typeof content === "undefined") {
+                this._reading = false;
+                return false;
+            }
 
             this.reCalculateDiskUsage(tcwd);
 
-            this.cwd = [];
+            // Stat every entry and wait for all of them, so the listing is complete and
+            // independent of the order in which lstat calls finish
+            let entries = await Promise.all(content.map(async file => {
+                let fstat = await this._asyncFSwrapper.lstat(path.join(tcwd, file)).catch(e => {
+                    if (!e.message.includes("EPERM") && !e.message.includes("EBUSY") && !e.message.includes("ENOENT")) {
+                        console.warn(e);
+                    }
+                });
 
-            await new Promise((resolve, reject) => {
-                if (content.length === 0) resolve();
+                let e = {
+                    name: file,
+                    path: path.resolve(tcwd, file),
+                    type: "other",
+                    category: "other",
+                    hidden: false
+                };
 
-                content.forEach(async (file, i) => {
-                    let fstat = await this._asyncFSwrapper.lstat(path.join(tcwd, file)).catch(e => {
-                        if (!e.message.includes("EPERM") && !e.message.includes("EBUSY")) {
-                            reject();
-                        }
-                    });
+                if (typeof fstat !== "undefined") {
+                    e.lastAccessed = fstat.mtime.getTime();
 
-                    let e = {
-                        name: window._escapeHtml(file),
-                        path: path.resolve(tcwd, file),
-                        type: "other",
-                        category: "other",
-                        hidden: false
-                    };
+                    if (fstat.isDirectory()) {
+                        e.category = "dir";
+                        e.type = "dir";
+                    }
+                    if (e.category === "dir" && tcwd === settingsDir && file === "themes") e.type="edex-themesDir";
+                    if (e.category === "dir" && tcwd === settingsDir && file === "keyboards") e.type = "edex-kblayoutsDir";
 
-                    if (typeof fstat !== "undefined") {
-                        e.lastAccessed = fstat.mtime.getTime();
-
-                        if (fstat.isDirectory()) {
-                            e.category = "dir";
-                            e.type = "dir";
-                        }
-                        if (e.category === "dir" && tcwd === settingsDir && file === "themes") e.type="edex-themesDir";
-                        if (e.category === "dir" && tcwd === settingsDir && file === "keyboards") e.type = "edex-kblayoutsDir";
-
-                        if (fstat.isSymbolicLink()) {
-                            e.category = "symlink";
-                            e.type = "symlink";
-                        }
-
-                        if (fstat.isFile()) {
-                            e.category = "file";
-                            e.type = "file";
-                            e.size = fstat.size;
-                        }
-                    } else {
-                        e.type = "system";
-                        e.hidden = true;
+                    if (fstat.isSymbolicLink()) {
+                        e.category = "symlink";
+                        e.type = "symlink";
                     }
 
-                    if (e.category === "file" && tcwd === themesDir && file.endsWith(".json")) e.type = "edex-theme";
-                    if (e.category === "file" && tcwd === keyboardsDir && file.endsWith(".json")) e.type = "edex-kblayout";
-                    if (e.category === "file" && tcwd === settingsDir && file === "settings.json") e.type = "edex-settings";
-                    if (e.category === "file" && tcwd === settingsDir && file === "shortcuts.json") e.type = "edex-shortcuts";
+                    if (fstat.isFile()) {
+                        e.category = "file";
+                        e.type = "file";
+                        e.size = fstat.size;
+                    }
+                } else {
+                    e.type = "system";
+                    e.hidden = true;
+                }
 
-                    if (file.startsWith(".")) e.hidden = true;
+                if (e.category === "file" && tcwd === themesDir && file.endsWith(".json")) e.type = "edex-theme";
+                if (e.category === "file" && tcwd === keyboardsDir && file.endsWith(".json")) e.type = "edex-kblayout";
+                if (e.category === "file" && tcwd === settingsDir && file === "settings.json") e.type = "edex-settings";
+                if (e.category === "file" && tcwd === settingsDir && file === "shortcuts.json") e.type = "edex-shortcuts";
 
-                    this.cwd.push(e);
-                    if (i === content.length-1) resolve();
-                });
-            }).catch(() => { this.setFailedState() });
+                if (file.startsWith(".")) e.hidden = true;
+
+                return e;
+            }));
+            this.cwd = entries;
 
             if (this.failed) return false;
 
@@ -304,79 +304,99 @@ class FilesystemDisplay {
                 document.querySelector("section#filesystem > h3.title > p:first-of-type").innerText = "FILESYSTEM - TRACKING FAILED, RUNNING DETACHED FROM TTY";
             }
 
-            let filesDOM = ``;
+            // Click handlers are attached as functions instead of inline onclick strings, so file
+            // names never end up inside HTML attributes or JavaScript source.
+            const typeInTerminal = (text, enter) => {
+                if (text === null) {
+                    new Modal({
+                        type: "warning",
+                        title: "Cannot use this name in the terminal",
+                        message: "The name contains control characters, which could end or cancel the command line."
+                    });
+                    return;
+                }
+                let term = window.term[window.currentTerm];
+                if (enter) {
+                    term.writelr(text);
+                } else {
+                    term.write(text);
+                }
+            };
+            // Ctrl+click opens the entry with the system handler, Shift+click types its path
+            const withModifiers = (entryPath, action) => () => {
+                if (window.keyboard.container.dataset.isCtrlOn == "true") {
+                    electron.shell.openPath(entryPath);
+                    electronWin.minimize();
+                } else if (window.keyboard.container.dataset.isShiftOn == "true") {
+                    typeInTerminal(window._shellQuote(entryPath), false);
+                } else {
+                    action();
+                }
+            };
+
+            this.filesContainer.innerHTML = "";
             blockList.forEach((e, blockIndex) => {
                 let hidden = e.hidden ? " hidden" : "";
+                const rawName = e.name;
 
-                let cmdPrefix = `if (window.keyboard.container.dataset.isCtrlOn == "true") {
-                                electron.shell.openPath(fsDisp.cwd[${blockIndex}].path);
-                                electronWin.minimize();
-                            } else if (window.keyboard.container.dataset.isShiftOn == "true") {
-                                window.term[window.currentTerm].write("\\""+fsDisp.cwd[${blockIndex}].path+"\\"");
-                            } else {
-                          `.replace(/\n+ */g, ''); // Minify
-
-                let cmdSuffix = `}`;
-
-                let cmd;
+                let action = null;
+                let useModifiers = true;
 
                 if (!this._noTracking) {
                     if (e.type === "dir" || e.type.endsWith("Dir")) {
-                        cmd = `window.term[window.currentTerm].writelr("cd \\""+fsDisp.cwd[${blockIndex}].name+"\\"")`;
+                        action = () => typeInTerminal(window._shellCd(e.path), true);
                     } else if (e.type === "up") {
-                        cmd = `window.term[window.currentTerm].writelr("cd ..")`;
+                        action = () => typeInTerminal("cd ..", true);
                     } else if (e.type === "disk" || e.type === "rom" || e.type === "usb") {
                         if (process.platform === "win32") {
-                            cmd = `window.term[window.currentTerm].writelr("${e.path.replace(/\\/g, '')}")`;
+                            let drive = String(e.path).replace(/\\/g, "");
+                            action = /^[A-Z]:$/i.test(drive) ? () => typeInTerminal(drive, true) : null;
                         } else {
-                            cmd = `window.term[window.currentTerm].writelr("cd \\"${e.path.replace(/\\/g, '')}\\"")`;
+                            action = () => typeInTerminal(window._shellCd(e.path), true);
                         }
                     } else {
-                        cmd = `window.term[window.currentTerm].write("\\""+fsDisp.cwd[${blockIndex}].path+"\\"")`;
+                        action = () => typeInTerminal(window._shellQuote(e.path), false);
                     }
                 } else {
                     if (e.type === "dir" || e.type.endsWith("Dir")) {
-                        cmd = `window.fsDisp.readFS(fsDisp.cwd[${blockIndex}].path)`;
+                        action = () => window.fsDisp.readFS(e.path);
                     } else if (e.type === "up") {
-                        cmd = `window.fsDisp.readFS(path.resolve(window.fsDisp.dirpath, ".."))`;
+                        action = () => window.fsDisp.readFS(path.resolve(window.fsDisp.dirpath, ".."));
                     } else if (e.type === "disk" || e.type === "rom" || e.type === "usb") {
-                        cmd = `window.fsDisp.readFS("${e.path.replace(/\\/g, '')}")`;
+                        action = () => window.fsDisp.readFS(e.path);
                     } else {
-                        cmd = `window.term[window.currentTerm].write("\\""+fsDisp.cwd[${blockIndex}].path+"\\"")`;
+                        action = () => typeInTerminal(window._shellQuote(e.path), false);
                     }
                 }
 
                 if (e.type === "file") {
-                    cmd = `window.fsDisp.openFile(${blockIndex})`;
+                    action = () => window.fsDisp.openFile(blockIndex);
                 }
 
                 if (e.type === "system") {
-                    cmd = "";
+                    action = null;
                 }
 
                 if (e.type === "showDisks") {
-                    cmd = `window.fsDisp.readDevices()`;
-                    cmdPrefix = '';
-                    cmdSuffix = '';
+                    action = () => window.fsDisp.readDevices();
+                    useModifiers = false;
                 }
 
                 if (e.type === "up") {
-                    // cmd is OS-specific and defined above
-                    cmdPrefix = '';
-                    cmdSuffix = '';
+                    useModifiers = false;
                 }
 
                 if (e.type === "edex-theme") {
-                    cmd = `window.themeChanger("${e.name.slice(0, -5)}")`;
+                    action = () => window.themeChanger(rawName.slice(0, -5));
                 }
                 if (e.type === "edex-kblayout") {
-                    cmd = `window.remakeKeyboard("${e.name.slice(0, -5)}")`;
+                    action = () => window.remakeKeyboard(rawName.slice(0, -5));
                 }
                 if (e.type === "edex-settings") {
-                    cmd = `window.openSettings()`;
+                    action = () => window.openSettings();
                 }
                 if (e.type === "edex-shortcuts") {
-                    cmd = `window.openShortcutsHelp()`;
+                    action = () => window.openShortcutsHelp();
                 }
 
                 let icon = "";
@@ -429,7 +449,9 @@ class FilesystemDisplay {
                         type = "exDEXex keyboards folder";
                         break;
                     default:
-                        let iconName = this.fileIconsMatcher(e.name);
+                        // Folders only match folder-name rules (e.g. node_modules), so a folder
+                        // called "foo.js" keeps the folder icon
+                        let iconName = (e.type === "dir") ? this.fileIconsMatcher.directory(rawName) : this.fileIconsMatcher(rawName);
                         icon = this.icons[iconName];
                         if (typeof icon === "undefined") {
                             if (e.type === "file") icon = this.icons.file;
@@ -452,7 +474,7 @@ class FilesystemDisplay {
                 // Handle displayable media
                 if (e.type === 'video' || e.type === 'audio' || e.type === 'image') {
                     this.cwd[blockIndex].type = e.type;
-                    cmd = `window.fsDisp.openMedia(${blockIndex})`;
+                    action = () => window.fsDisp.openMedia(blockIndex);
                 }
 
                 if (typeof e.size === "number") {
@@ -466,17 +488,23 @@ class FilesystemDisplay {
                     e.lastAccessed = "--";
                 }
 
-                filesDOM += `<div class="fs_disp_${e.type}${hidden} animationWait" onclick='${cmdPrefix+cmd+cmdSuffix}'>
-                                <svg viewBox="0 0 ${icon.width} ${icon.height}" fill="${this.iconcolor}">
+                let entry = document.createElement("div");
+                entry.className = `fs_disp_${e.type}${hidden} animationWait`;
+                entry.innerHTML = `<svg viewBox="0 0 ${icon.width} ${icon.height}" fill="${this.iconcolor}">
                                     ${icon.svg}
-                                </svg>
-                                <h3>${e.name}</h3>
-                                <h4>${type}</h4>
-                                <h4>${e.size}</h4>
-                                <h4>${e.lastAccessed}</h4>
-                            </div>`;
+                                </svg><h3></h3><h4></h4><h4></h4><h4></h4>`;
+                let labels = entry.querySelectorAll("h3, h4");
+                labels[0].textContent = rawName;
+                labels[1].textContent = type;
+                labels[2].textContent = e.size;
+                labels[3].textContent = e.lastAccessed;
+
+                if (action) {
+                    let handler = (useModifiers && e.path) ? withModifiers(e.path, action) : action;
+                    entry.addEventListener("click", handler);
+                }
+                this.filesContainer.appendChild(entry);
             });
-            this.filesContainer.innerHTML = filesDOM;
 
             if (this.filesContainer.getAttribute("class").endsWith("disks")) {
                 document.getElementById("fs_space_bar").setAttribute("onclick", "window.fsDisp.render(window.fsDisp.cwd)");
@@ -504,16 +532,16 @@ class FilesystemDisplay {
             this.space_bar.text.innerHTML = "Calculating available space...";
             this.space_bar.bar.removeAttribute("value");
 
-            window.si.fsSize().catch(() => {
-                this.space_bar.text.innerHTML = "Could not calculate mountpoint usage.";
-                this.space_bar.bar.value = 100;
-            }).then(d => {
+            window.si.fsSize().then(d => {
                 d.forEach(fsBlock => {
                     if (path.startsWith(fsBlock.mount)) {
                         this.fsBlock = fsBlock;
                     }
                 });
                 this.renderDiskUsage(this.fsBlock);
+            }).catch(() => {
+                this.space_bar.text.innerHTML = "Could not calculate mountpoint usage.";
+                this.space_bar.bar.value = 100;
             });
         };
 
@@ -525,12 +553,12 @@ class FilesystemDisplay {
 
             // See #226
             if (!isNaN(fsBlock.use)) {
-                this.space_bar.text.innerHTML = `Mount <strong>${displayMount}</strong> used <strong>${Math.round(fsBlock.use)}%</strong>`;
+                this.space_bar.text.innerHTML = `Mount <strong>${window._escapeHtml(displayMount)}</strong> used <strong>${Math.round(fsBlock.use)}%</strong>`;
                 this.space_bar.bar.value = Math.round(fsBlock.use);
             } else if (!isNaN((fsBlock.size / fsBlock.used) * 100)) {
                 let usage = Math.round((fsBlock.size / fsBlock.used) * 100);
 
-                this.space_bar.text.innerHTML = `Mount <strong>${displayMount}</strong> used <strong>${usage}%</strong>`;
+                this.space_bar.text.innerHTML = `Mount <strong>${window._escapeHtml(displayMount)}</strong> used <strong>${usage}%</strong>`;
                 this.space_bar.bar.value = usage;
             } else {
                 this.space_bar.text.innerHTML = "Could not calculate mountpoint usage.";
@@ -609,19 +637,24 @@ class FilesystemDisplay {
                             if (err) {
                                 new Modal({
                                     type: "info",
-                                    title: "Failed to load file: " + block.path,
-                                    html: err
+                                    title: "Failed to load file: " + window._escapeHtml(block.path),
+                                    html: window._escapeHtml(String(err))
                                 });
                                 console.log(err);
-                            };
+                                return;
+                            }
+                            // The save button refers to the file through this list, not by
+                            // putting the path into its onclick attribute
+                            this._editTargets = this._editTargets || [];
+                            let target = this._editTargets.push(block.path) - 1;
                             window.keyboard.detach();
                             new Modal(
                                 {
                                     type: "custom",
                                     title: _escapeHtml(name),
-                                    html: `<textarea id="fileEdit" rows="40" cols="150" spellcheck="false">${data}</textarea><p id="fedit-status"></p>`,
+                                    html: `<textarea id="fileEdit" rows="40" cols="150" spellcheck="false">${window._escapeHtml(data)}</textarea><p id="fedit-status"></p>`,
                                     buttons: [
-                                        {label:"Save to Disk",action:`window.writeFile('${block.path}')`}
+                                        {label:"Save to Disk",action:`window.writeFile(window.fsDisp._editTargets[${target}])`}
                                     ]
                                 }, () => {
                                     window.keyboard.attach();

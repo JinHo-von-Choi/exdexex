@@ -13,6 +13,43 @@ window._escapeHtml = text => {
     };
     return text.replace(/[&<>"']/g, m => { return map[m]; });
 };
+// Shell family of the configured shell: "posix", "powershell" or "cmd"
+window._shellKind = () => {
+    let shell = String((window.settings && window.settings.shell) || "").toLowerCase().replace(/\\/g, "/");
+    shell = shell.slice(shell.lastIndexOf("/") + 1);
+    if (/^(pwsh|powershell)(\.exe)?$/.test(shell)) return "powershell";
+    if (/^cmd(\.exe)?$/.test(shell)) return "cmd";
+    return "posix";
+};
+// Quotes a path so the configured shell reads it as one literal argument.
+// Returns null when the path contains control characters: typed into the terminal,
+// they could end or cancel the command line (e.g. \r or Ctrl+C).
+window._shellQuote = p => {
+    p = String(p);
+    if (/[\x00-\x1f\x7f]/.test(p)) return null;
+    switch (window._shellKind()) {
+        case "powershell":
+            return "'" + p.replace(/'/g, "''") + "'";
+        case "cmd":
+            // Windows paths cannot contain double quotes
+            return "\"" + p + "\"";
+        default:
+            return "'" + p.replace(/'/g, "'\\''") + "'";
+    }
+};
+// Command that changes the shell's working directory to `p`, or null (see _shellQuote)
+window._shellCd = p => {
+    let quoted = window._shellQuote(p);
+    if (quoted === null) return null;
+    switch (window._shellKind()) {
+        case "powershell":
+            return "Set-Location -LiteralPath " + quoted;
+        case "cmd":
+            return "cd /d " + quoted;
+        default:
+            return "cd -- " + quoted;
+    }
+};
 window._encodePathURI = uri => {
     return encodeURI(uri).replace(/#/g, "%23");
 };

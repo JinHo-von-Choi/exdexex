@@ -180,7 +180,7 @@ var fileIconsMatchScript = `/*
  * This is script-generated code, however, so it might disqualify
  * See file-icons-generator.js at root dir of git tree
 */
-function matchIcon(filename) {\n`;
+function matchDirectoryIcon(filename) {\n`;
 
 // Parse the configuration file of file-icons/atom
 let atomConfig = CSON.parse(fs.readFileSync(path.join(__dirname, "file-icons", "atom", "config.cson"), {encoding: "utf8"}));
@@ -203,6 +203,9 @@ Object.keys(atomConfig.directoryIcons).forEach(key => {
         }
     }
 });
+// Folder-name rules and file-name rules are kept apart, so a folder named like a file
+// (e.g. "foo.js") is not given a file icon
+fileIconsMatchScript += "}\nfunction matchIcon(filename) {\n";
 Object.keys(atomConfig.fileIcons).forEach(key => {
     let config = atomConfig.fileIcons[key];
     if (config.icon.startsWith("_")) config.icon = config.icon.substr(1);
@@ -223,7 +226,7 @@ Object.keys(atomConfig.fileIcons).forEach(key => {
     }
 });
 // End script
-fileIconsMatchScript += "}\nmodule.exports = matchIcon;";
+fileIconsMatchScript += "}\nmodule.exports = matchIcon;\nmodule.exports.directory = matchDirectoryIcon;";
 // Write the script
 fs.writeFileSync(path.join(__dirname, "src", "assets", "misc", "file-icons-match.js"), fileIconsMatchScript);
 console.log("Wrote file-icons-match.js");

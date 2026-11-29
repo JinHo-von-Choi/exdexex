@@ -98,36 +98,45 @@ class FuzzyFinder {
             }
            });
               
+        this._results = results;
+        this.results.innerHTML = "";
         if (results.length === 0) {
-             this.results.innerHTML = `<li class="fuzzyFinderMatchSelected">No results</li>
-                 <li></li>
-                  <li></li>
-                  <li></li>
-                  <li></li>`;
-         }
-         let html = "";
-         results.forEach((file, i) => {
-             html += `<li id="fuzzyFinderMatch-${i}" class="${(i === 0) ? 'fuzzyFinderMatchSelected' : ''}" onclick="document.querySelector('li.fuzzyFinderMatchSelected').removeAttribute('class');document.getElementById('fuzzyFinderMatch-${i}').setAttribute('class', 'fuzzyFinderMatchSelected')">${file.name}</li>`;
+            let li = document.createElement("li");
+            li.className = "fuzzyFinderMatchSelected";
+            li.textContent = "No results";
+            this.results.appendChild(li);
+        }
+        results.forEach((file, i) => {
+            let li = document.createElement("li");
+            li.id = `fuzzyFinderMatch-${i}`;
+            if (i === 0) li.className = "fuzzyFinderMatchSelected";
+            li.textContent = file.name;
+            li.addEventListener("click", () => {
+                let selected = document.querySelector("li.fuzzyFinderMatchSelected");
+                if (selected) selected.removeAttribute("class");
+                li.setAttribute("class", "fuzzyFinderMatchSelected");
+            });
+            this.results.appendChild(li);
         });
-        if (results.length !== 5) {
-            for (let i = results.length; i < 5; i++) {
-                html += "<li></li>";
-            }
+        for (let i = Math.max(results.length, 1); i < 5; i++) {
+            this.results.appendChild(document.createElement("li"));
         }
-        this.results.innerHTML = html;
-      }
-      submit() {
-         let file = document.querySelector("li.fuzzyFinderMatchSelected").innerText;
-         if (file === "No results" || file.length <= 0) {
-             this.disp.close();
-             return;
+    }
+    submit() {
+        let selected = document.querySelector("li.fuzzyFinderMatchSelected");
+        let index = (selected && selected.id) ? Number(selected.id.substr(17)) : NaN;
+        let file = this._results ? this._results[index] : undefined;
+        if (!file) {
+            this.disp.close();
+            return;
         }
-        
-        let filePath = path.resolve(window.fsDisp.dirpath, file);
-        
-          window.term[window.currentTerm].write(`'${filePath}'`);
-          this.disp.close();
-     }
+
+        let quoted = window._shellQuote(file.path || path.resolve(window.fsDisp.dirpath, file.name));
+        if (quoted !== null) {
+            window.term[window.currentTerm].write(quoted);
+        }
+        this.disp.close();
+    }
 }
 
 module.exports = {
