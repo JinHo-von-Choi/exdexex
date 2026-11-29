@@ -13,7 +13,7 @@ class DocReader {
             pageNumPending = null,
             zoom = 100
 
-        this.renderPage = (num) => {
+        const renderPage = (num) => {
             pageRendering = true;
             loadingTask.promise.then(function (pdf) {
                 pdfDoc.getPage(num).then(function (page) {
@@ -37,6 +37,7 @@ class DocReader {
             });
             document.getElementById(modalElementId).querySelector(".page_num").textContent = num;
         }
+        this.renderPage = renderPage;
 
         this.queueRenderPage = (num) => {
             if (pageRendering) {

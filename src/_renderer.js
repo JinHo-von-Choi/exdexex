@@ -687,7 +687,7 @@ window.openSettings = async () => {
     if (document.getElementById("settingsEditor")) return;
 
     // Build lists of available keyboards, themes, monitors
-    let keyboards, themes, monitors, ifaces;
+    let keyboards = "", themes = "", monitors = "", ifaces = "";
     fs.readdirSync(keyboardsDir).forEach(kb => {
         if (!kb.endsWith(".json")) return;
         kb = kb.replace(".json", "");
@@ -723,27 +723,27 @@ window.openSettings = async () => {
                     <tr>
                         <td>shell</td>
                         <td>The program to run as a terminal emulator</td>
-                        <td><input type="text" id="settingsEditor-shell" value="${window.settings.shell}"></td>
+                        <td><input type="text" id="settingsEditor-shell" value="${window._escapeHtml(String(window.settings.shell))}"></td>
                     </tr>
                     <tr>
                         <td>shellArgs</td>
                         <td>Arguments to pass to the shell</td>
-                        <td><input type="text" id="settingsEditor-shellArgs" value="${window.settings.shellArgs || ''}"></td>
+                        <td><input type="text" id="settingsEditor-shellArgs" value="${window._escapeHtml(String(window.settings.shellArgs || ''))}"></td>
                     </tr>
                     <tr>
                         <td>cwd</td>
                         <td>Working Directory to start in</td>
-                        <td><input type="text" id="settingsEditor-cwd" value="${window.settings.cwd}"></td>
+                        <td><input type="text" id="settingsEditor-cwd" value="${window._escapeHtml(String(window.settings.cwd))}"></td>
                     </tr>
                     <tr>
                         <td>env</td>
                         <td>Custom shell environment override</td>
-                        <td><input type="text" id="settingsEditor-env" value="${window.settings.env}"></td>
+                        <td><input type="text" id="settingsEditor-env" value="${(window.settings.env && typeof window.settings.env === "object") ? window._escapeHtml(JSON.stringify(window.settings.env)) : ""}" placeholder='{"NAME": "value"}'></td>
                     </tr>
                     <tr>
                         <td>username</td>
                         <td>Custom username to display at boot</td>
-                        <td><input type="text" id="settingsEditor-username" value="${window.settings.username}"></td>
+                        <td><input type="text" id="settingsEditor-username" value="${window._escapeHtml(String(window.settings.username))}"></td>
                     </tr>
                     <tr>
                         <td>keyboard</td>
@@ -795,7 +795,7 @@ window.openSettings = async () => {
                     <tr>
                         <td>pingAddr</td>
                         <td>IPv4 address to test Internet connectivity</td>
-                        <td><input type="text" id="settingsEditor-pingAddr" value="${window.settings.pingAddr || "1.1.1.1"}"></td>
+                        <td><input type="text" id="settingsEditor-pingAddr" value="${window._escapeHtml(String(window.settings.pingAddr || "1.1.1.1"))}"></td>
                     </tr>
                     <tr>
                         <td>clockHours</td>
@@ -917,11 +917,25 @@ window.writeFile = (path) => {
 };
 
 window.writeSettingsFile = () => {
-    window.settings = {
+    // env is edited as a JSON object
+    let env;
+    let envText = document.getElementById("settingsEditor-env").value.trim();
+    if (envText !== "") {
+        try {
+            env = JSON.parse(envText);
+            if (env === null || typeof env !== "object" || Array.isArray(env)) throw new Error("not an object");
+        } catch(e) {
+            document.getElementById("settingsEditorStatus").innerText = 'Not saved: env must be a JSON object, for example {"EDITOR": "vim"}';
+            return;
+        }
+    }
+
+    // Settings that have no field in the editor (e.g. windowWidth, openDevTools) are kept
+    window.settings = Object.assign({}, window.settings, {
         shell: document.getElementById("settingsEditor-shell").value,
         shellArgs: document.getElementById("settingsEditor-shellArgs").value,
         cwd: document.getElementById("settingsEditor-cwd").value,
-        env: document.getElementById("settingsEditor-env").value,
+        env,
         username: document.getElementById("settingsEditor-username").value,
         keyboard: document.getElementById("settingsEditor-keyboard").value,
         theme: document.getElementById("settingsEditor-theme").value,
@@ -944,10 +958,10 @@ window.writeSettingsFile = () => {
         fsListView: (document.getElementById("settingsEditor-fsListView").value === "true"),
         experimentalGlobeFeatures: (document.getElementById("settingsEditor-experimentalGlobeFeatures").value === "true"),
         experimentalFeatures: (document.getElementById("settingsEditor-experimentalFeatures").value === "true")
-    };
+    });
 
     Object.keys(window.settings).forEach(key => {
-        if (window.settings[key] === "undefined") {
+        if (window.settings[key] === "undefined" || typeof window.settings[key] === "undefined") {
             delete window.settings[key];
         }
     });

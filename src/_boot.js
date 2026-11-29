@@ -33,7 +33,6 @@ signale.time("Startup");
 const electron = require("electron");
 const remoteMain = require('@electron/remote/main')
 remoteMain.initialize();
-remoteMain.enable(electron.webContents);
 const ipc = electron.ipcMain;
 ipc.handle("get-cli-args", () => process.argv);
 const path = require("path");
@@ -408,10 +407,10 @@ app.on('ready', async () => {
 });
 
 app.on('web-contents-created', (e, contents) => {
-    // Prevent creating more than one window
-    contents.on('new-window', (e, url) => {
-        e.preventDefault();
-        shell.openExternal(url);
+    // Prevent creating more than one window: web links open in the system browser
+    contents.setWindowOpenHandler(({url}) => {
+        if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+        return {action: "deny"};
     });
 
     // Prevent loading something else than the UI

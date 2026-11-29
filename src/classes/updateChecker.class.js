@@ -51,10 +51,12 @@ class UpdateChecker {
                         } else if (Number(release.tag_name.slice(1).replace(/\./g, "")) < Number(current.replace("-pre", "").replace(/\./g, ""))) {
                             electron.ipcRenderer.send("log", "info", "UpdateChecker: Running an unreleased, development version.");
                         } else {
+                            // Values from the API response are not put into HTML or onclick code
+                            this.releaseUrl = /^https:\/\/github\.com\//.test(String(release.html_url)) ? String(release.html_url) : "https://github.com/JinHo-von-Choi/exdexex/releases";
                             new Modal({
                                 type: "info",
                                 title: "New version available",
-                                message: `exDEXex <strong>${release.tag_name}</strong> is now available.<br/>Head over to <a href="#" onclick="require('electron').shell.openExternal('${release.html_url}')">github.com</a> to download the latest version.`
+                                message: `exDEXex <strong>${window._escapeHtml(String(release.tag_name))}</strong> is now available.<br/>Head over to <a href="#" onclick="require('electron').shell.openExternal(window.updateCheck.releaseUrl)">github.com</a> to download the latest version.`
                             });
                             electron.ipcRenderer.send("log", "info", `UpdateChecker: New version ${release.tag_name} available.`);
                         }
