@@ -57,6 +57,12 @@ const innerKblayoutsDir = path.join(__dirname, "assets/kb_layouts");
 const fontsDir = path.join(electron.app.getPath("userData"), "fonts");
 const innerFontsDir = path.join(__dirname, "assets/fonts");
 
+// Terminal backends listen from this port upwards (first free one). It is below the
+// ephemeral port ranges of Linux and Windows and away from common dev-server ports.
+// Older settings files contain the previous default 3000, which is treated as "default".
+const DEFAULT_TTY_PORT = 29300;
+const LEGACY_DEFAULT_TTY_PORT = 3000;
+
 // Bypass GPU acceleration blocklist, trading a bit of stability for a great deal of performance, mostly on Linux
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
@@ -83,7 +89,7 @@ if (!fs.existsSync(settingsFile)) {
         disableFeedbackAudio: false,
         clockHours: 24,
         pingAddr: "1.1.1.1",
-        port: 3000,
+        port: DEFAULT_TTY_PORT,
         nointro: false,
         nocursor: false,
         forceFullscreen: true,
@@ -167,6 +173,22 @@ if (typeof versionHistory[version] === "undefined") {
 	versionHistory[version].lastSeen = Date.now();
 }
 fs.writeFileSync(versionHistoryPath, JSON.stringify(versionHistory, 0, 2), {encoding:"utf-8"});
+
+// First port >= `from` that can be bound on 127.0.0.1 and is not in `taken`, or null
+function findFreePort(from, taken = []) {
+    const net = require("net");
+    return new Promise(resolve => {
+        const tryPort = port => {
+            if (port > 65535) return resolve(null);
+            if (taken.includes(port)) return tryPort(port + 1);
+            const probe = net.createServer();
+            probe.once("error", () => tryPort(port + 1));
+            probe.once("listening", () => probe.close(() => resolve(port)));
+            probe.listen(port, "127.0.0.1");
+        };
+        tryPort(from);
+    });
+}
 
 function createWindow(settings) {
     signale.info("Creating window...");
@@ -283,14 +305,21 @@ app.on('ready', async () => {
         TERM_PROGRAM_VERSION: app.getVersion()
     }, settings.env);
 
-    signale.pending(`Creating new terminal process on port ${settings.port || '3000'}`);
+    // Use the configured port, or the next free one if another program already holds it
+    let configuredPort = Number(settings.port);
+    if (!configuredPort || configuredPort === LEGACY_DEFAULT_TTY_PORT) configuredPort = DEFAULT_TTY_PORT;
+    let mainPort = await findFreePort(configuredPort);
+    if (mainPort === null) throw new Error(`No free port for the terminal backend from ${configuredPort}`);
+    if (mainPort !== configuredPort) signale.warn(`Port ${configuredPort} is in use, using ${mainPort} for the terminal backend`);
+
+    signale.pending(`Creating new terminal process on port ${mainPort}`);
     tty = new Terminal({
         role: "server",
         shell: settings.shell,
         params: settings.shellArgs || '',
         cwd: settings.cwd,
         env: cleanEnv,
-        port: settings.port || 3000
+        port: mainPort
     });
     signale.success(`Terminal back-end initialized!`);
     tty.onclosed = (code, signal) => {
@@ -314,18 +343,22 @@ app.on('ready', async () => {
     signale.pending("Starting multithreaded calls controller...");
     require("./_multithread.js");
 
-    createWindow(settings);
-
-    // Support for more terminals, used for creating tabs (currently limited to 4 extra terms)
+    // Support for more terminals, used for creating tabs (currently limited to 4 extra terms).
+    // Ports are chosen before the window exists, so the IPC handlers below are registered
+    // before the frontend can ask for them.
     extraTtys = {};
-    let basePort = settings.port || 3000;
-    basePort = Number(basePort) + 2;
-
+    let extraPort = mainPort + 1;
     for (let i = 0; i < 4; i++) {
-        extraTtys[basePort+i] = null;
+        extraPort = await findFreePort(extraPort + 1, [mainPort]);
+        if (extraPort === null) break;
+        extraTtys[extraPort] = null;
     }
 
+    createWindow(settings);
+
     const isAppWindow = sender => win && !win.isDestroyed() && sender === win.webContents;
+
+    ipc.handle("tty-main-port", e => isAppWindow(e.sender) ? tty.port : null);
 
     // Hands out the WebSocket token of a terminal backend, only to the app window
     ipc.handle("tty-token", (e, port) => {

@@ -572,7 +572,7 @@ async function initUI() {
         0: new Terminal({
             role: "client",
             parentId: "terminal0",
-            port: window.settings.port || 3000
+            port: await ipc.invoke("tty-main-port")
         })
     };
     window.currentTerm = 0;
