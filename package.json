@@ -1,6 +1,6 @@
 {
-  "name": "xdex-ui",
-  "productName": "xDEX-UI",
+  "name": "exdexex",
+  "productName": "exDEXex",
   "version": "3.0.0",
   "description": "A science fiction desktop running everywhere. Awesome.",
   "keywords": [
@@ -33,17 +33,17 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/andreas-hartmann/xdex-ui.git"
+    "url": "git+https://github.com/JinHo-von-Choi/exdexex.git"
   },
   "author": "Gabriel 'Squared' SAILLARD <gabriel@saillard.dev> (https://gaby.dev)",
   "license": "GPL-3.0",
   "bugs": {
-    "url": "https://github.com/andreas-hartmann/xdex-ui/issues"
+    "url": "https://github.com/JinHo-von-Choi/exdexex/issues"
   },
-  "homepage": "https://github.com/andreas-hartmann/xdex-ui#readme",
+  "homepage": "https://github.com/JinHo-von-Choi/exdexex#readme",
   "build": {
-    "appId": "com.xdex.ui",
-    "productName": "xDEX-UI",
+    "appId": "com.exdexex.app",
+    "productName": "exDEXex",
     "publish": "github",
     "asar": true,
     "compression": "normal",
@@ -54,7 +54,7 @@
     },
     "forceCodeSigning": false,
     "npmRebuild": true,
-    "artifactName": "xDEX-UI-${os}-${arch}.${ext}",
+    "artifactName": "exDEXex-${os}-${arch}.${ext}",
     "linux": {
       "target": [
         "AppImage"
@@ -63,7 +63,7 @@
       "icon": "media/linuxIcons"
     },
     "appImage": {
-      "artifactName": "xDEX-UI-Linux-${arch}.AppImage"
+      "artifactName": "exDEXex-Linux-${arch}.AppImage"
     },
     "mac": {
       "target": [
@@ -78,7 +78,7 @@
       "icon": "media/icon.icns"
     },
     "dmg": {
-      "artifactName": "xDEX-UI-macOS-${arch}.dmg"
+      "artifactName": "exDEXex-macOS-${arch}.dmg"
     },
     "win": {
       "target": [
@@ -92,7 +92,7 @@
       "icon": "media/icon.ico"
     },
     "nsis": {
-      "artifactName": "xDEX-UI-Windows-${arch}.exe",
+      "artifactName": "exDEXex-Windows-${arch}.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "deleteAppDataOnUninstall": true
