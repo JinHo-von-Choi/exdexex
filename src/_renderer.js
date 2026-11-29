@@ -222,8 +222,15 @@ function initSystemInformationProxy() {
     // calls (e.g. networkConnections, processes) take longer than the polling interval
     // and would otherwise pile up until every worker is stuck. Calls that never answer
     // are rejected after siCallTimeout so pollers can try again.
+    //
+    // Expensive calls are also spaced out: after a call that took d ms, the same call
+    // returns its last result until 3*d ms have passed. On a typical desktop calls take
+    // a few hundred ms and polling is unchanged; on machines with thousands of processes
+    // or many network interfaces this keeps the widgets from using several CPU cores.
     const siCallTimeout = 60000;
+    const siSpacingFactor = 3;
     const siPending = new Map();
+    const siLast = new Map();
 
     window.si = new Proxy({}, {
         apply: () => { throw new Error("Cannot use sysinfo proxy directly as a function") },
@@ -234,7 +241,12 @@ function initSystemInformationProxy() {
                 let key = prop + ":" + JSON.stringify(args);
 
                 let promise = siPending.get(key);
+                let last = siLast.get(key);
+                if (!promise && last && Date.now() - last.end < last.duration * siSpacingFactor) {
+                    promise = Promise.resolve(last.result);
+                }
                 if (!promise) {
+                    let start = Date.now();
                     promise = new Promise((resolve, reject) => {
                         let id = nanoid();
                         let channel = "systeminformation-reply-" + id;
@@ -251,6 +263,9 @@ function initSystemInformationProxy() {
                             }
                         });
                         ipc.send("systeminformation-call", prop, id, ...args);
+                    }).then(res => {
+                        siLast.set(key, {result: res, end: Date.now(), duration: Date.now() - start});
+                        return res;
                     }).finally(() => {
                         siPending.delete(key);
                     });

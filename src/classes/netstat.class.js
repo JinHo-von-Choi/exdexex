@@ -61,8 +61,20 @@ class Netstat {
             this.lastconn.finished = true;
         });
     }
+    // networkInterfaces() runs external commands per interface and can take seconds of
+    // CPU on machines with many interfaces, so the list is refreshed at most every 30s.
+    // The online check below still runs on every update.
+    getInterfaces() {
+        if (this._ifaces && Date.now() - this._ifaces.at < 30000) return Promise.resolve(this._ifaces.data);
+        return window.si.networkInterfaces().then(data => {
+            this._ifaces = {data, at: Date.now()};
+            return data;
+        });
+    }
     updateInfo() {
-        window.si.networkInterfaces().then(async data => {
+        if (this._updating) return;
+        this._updating = true;
+        this.getInterfaces().then(async data => {
             let offline = false;
 
             let net = data[0];
@@ -158,6 +170,8 @@ class Netstat {
                     document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = (p === null) ? "--ms" : Math.round(p)+"ms";
                 }
             }
+        }).catch(() => {}).finally(() => {
+            this._updating = false;
         });
     }
     async httpsReachable() {

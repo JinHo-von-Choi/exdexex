@@ -7,7 +7,9 @@ if (cluster.isMaster) {
     // Also, leave a core available for the renderer process
     const osCPUs = require("os").cpus().length - 1;
     // See #904
-    const numCPUs = (osCPUs > 7) ? 7 : osCPUs;
+    // Calls are deduplicated and spaced out by the renderer, so a few workers are enough;
+    // each worker is a full Node.js process (~140 MB)
+    const numCPUs = Math.max(1, Math.min(osCPUs, 3));
 
     const si = require("systeminformation");
 
