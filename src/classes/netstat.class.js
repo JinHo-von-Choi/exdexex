@@ -170,7 +170,9 @@ class Netstat {
                     document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = (p === null) ? "--ms" : Math.round(p)+"ms";
                 }
             }
-        }).catch(() => {}).finally(() => {
+        }).catch(e => {
+            console.warn("Network status: update failed", e);
+        }).finally(() => {
             this._updating = false;
         });
     }

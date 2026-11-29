@@ -273,7 +273,7 @@ function initSystemInformationProxy() {
                 }
 
                 if (callback) {
-                    promise.then(res => callback(res), () => {});
+                    promise.then(res => callback(res), e => console.warn(e));
                 }
                 return promise;
             };

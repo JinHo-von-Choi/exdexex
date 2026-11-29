@@ -146,7 +146,9 @@ class Cpuinfo {
                     // Fail silently, DOM element is probably getting refreshed (new theme, etc)
                 }
             });
-        }).catch(() => {}).finally(() => {
+        }).catch(e => {
+            console.warn("CPU info: update failed", e);
+        }).finally(() => {
             this.updatingCPUload = false;
         });
     }
@@ -169,7 +171,9 @@ class Cpuinfo {
             } catch(e) {
                 // See above notice
             }
-        }).catch(() => {}).finally(() => {
+        }).catch(e => {
+            console.warn("CPU info: update failed", e);
+        }).finally(() => {
             this.updatingCPUspeed = false;
         });
     }
@@ -182,7 +186,9 @@ class Cpuinfo {
             } catch(e) {
                 // See above notice
             }
-        }).catch(() => {}).finally(() => {
+        }).catch(e => {
+            console.warn("CPU info: update failed", e);
+        }).finally(() => {
             this.updatingCPUtasks = false;
         });
     }

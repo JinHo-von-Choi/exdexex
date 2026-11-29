@@ -54,7 +54,9 @@ class Toplist {
                                 <td>${Math.round(proc.mem*10)/10}%</td>`;
                 document.getElementById("mod_toplist_table").append(el);
             });
-        }).catch(() => {}).finally(() => {
+        }).catch(e => {
+            console.warn("Top processes: update failed", e);
+        }).finally(() => {
             this.currentlyUpdating = false;
         });
     }
