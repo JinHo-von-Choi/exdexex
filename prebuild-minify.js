@@ -25,6 +25,8 @@ async function recursiveMinify(dirPath) {
     catch(e) { return; }
     if (files.length > 0) {
         for (let i = 0; i < files.length; i++) {
+            // Dependencies are installed after this step; skip any left from a previous build
+            if (files[i] === "node_modules") continue;
             let filePath = dirPath + '/' + files[i];
             if (fs.statSync(filePath).isFile()) {
 

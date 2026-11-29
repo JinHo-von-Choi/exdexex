@@ -45,10 +45,14 @@ class Netstat {
         };
         let geolite2 = require("geolite2-redist");
         let maxmind = require("maxmind");
-        geolite2.downloadDbs(require("path").join(require("@electron/remote").app.getPath("userData"), "geoIPcache")).then(() => {
+        // The databases are stored in the config dir: the default location inside the
+        // package is read-only in installed builds
+        let geoDir = require("path").join(require("@electron/remote").app.getPath("userData"), "geoIPcache");
+        require("fs").mkdirSync(geoDir, {recursive: true});
+        geolite2.downloadDbs({path: geoDir, dbList: ["GeoLite2-City"]}).then(() => {
             return geolite2.open('GeoLite2-City', path => {
                 return maxmind.open(path);
-            });
+            }, geoDir);
         }).then(lookup => {
             this.geoLookup = lookup;
         }).catch(e => {
