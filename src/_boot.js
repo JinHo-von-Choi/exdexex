@@ -5,12 +5,12 @@ const { enable } = require('@electron/remote/main');
 process.on("uncaughtException", e => {
     signale.fatal(e);
     dialog.showErrorBox("exDEXex crashed", e.message || "Cannot retrieve error message.");
-    if (tty) {
+    if (tty && typeof tty.close === "function") {
         tty.close();
     }
     if (extraTtys) {
         Object.keys(extraTtys).forEach(key => {
-            if (extraTtys[key] !== null) {
+            if (extraTtys[key] && typeof extraTtys[key].close === "function") {
                 extraTtys[key].close();
             }
         });
@@ -331,7 +331,28 @@ app.on('ready', async () => {
         extraTtys[basePort+i] = null;
     }
 
-    ipc.on("ttyspawn", (e, arg) => {
+    const isAppWindow = sender => win && !win.isDestroyed() && sender === win.webContents;
+
+    // Hands out the WebSocket token of a terminal backend, only to the app window
+    ipc.handle("tty-token", (e, port) => {
+        if (!isAppWindow(e.sender)) return null;
+        port = Number(port);
+        if (tty && Number(tty.port) === port) return tty.token;
+        let term = extraTtys[port];
+        return (term && term.token) ? term.token : null;
+    });
+
+    // Extra terminals stay alive while the frontend reloads; it asks for them on startup
+    ipc.handle("tty-list", e => {
+        if (!isAppWindow(e.sender)) return [];
+        return Object.keys(extraTtys)
+            .filter(key => extraTtys[key] && extraTtys[key].token && !extraTtys[key]._closed)
+            .map(key => ({ port: Number(key), tab: extraTtys[key].tab }));
+    });
+
+    ipc.handle("ttyspawn", (e, tab) => {
+        if (!isAppWindow(e.sender)) return "ERROR: unauthorized";
+
         let port = null;
         Object.keys(extraTtys).forEach(key => {
             if (extraTtys[key] === null && port === null) {
@@ -342,40 +363,36 @@ app.on('ready', async () => {
 
         if (port === null) {
             signale.error("TTY spawn denied (Reason: exceeded max TTYs number)");
-            e.sender.send("ttyspawn-reply", "ERROR: max number of ttys reached");
-        } else {
-            signale.pending(`Creating new TTY process on port ${port}`);
-            let term = new Terminal({
-                role: "server",
-                shell: settings.shell,
-                params: settings.shellArgs || '',
-                cwd: tty.tty._cwd || settings.cwd,
-                env: cleanEnv,
-                port: port
-            });
-            signale.success(`New terminal back-end initialized at ${port}`);
-            term.onclosed = (code, signal) => {
-                term.ondisconnected = () => {};
-                term.wss.close();
-                signale.complete(`TTY exited at ${port}`, code, signal);
-                extraTtys[term.port] = null;
-                term = null;
-            };
-            term.onopened = pid => {
-                signale.success(`TTY ${port} connected to frontend (process PID ${pid})`);
-            };
-            term.onresized = () => {};
-            term.ondisconnected = () => {
-                term.onclosed = () => {};
-                term.close();
-                term.wss.close();
-                extraTtys[term.port] = null;
-                term = null;
-            };
-
-            extraTtys[port] = term;
-            e.sender.send("ttyspawn-reply", "SUCCESS: "+port);
+            return "ERROR: max number of ttys reached";
         }
+
+        signale.pending(`Creating new TTY process on port ${port}`);
+        let term = new Terminal({
+            role: "server",
+            shell: settings.shell,
+            params: settings.shellArgs || '',
+            cwd: tty.tty._cwd || settings.cwd,
+            env: cleanEnv,
+            port: port
+        });
+        term.tab = Number(tab);
+        signale.success(`New terminal back-end initialized at ${port}`);
+        term.onclosed = (code, signal) => {
+            term.ondisconnected = () => {};
+            term.close();
+            signale.complete(`TTY exited at ${port}`, code, signal);
+            extraTtys[port] = null;
+        };
+        term.onopened = pid => {
+            signale.success(`TTY ${port} connected to frontend (process PID ${pid})`);
+        };
+        term.onresized = () => {};
+        term.ondisconnected = () => {
+            signale.watch(`TTY ${port} lost its frontend, waiting for reconnection...`);
+        };
+
+        extraTtys[port] = term;
+        return "SUCCESS: "+port;
     });
 
     // Backend support for theme and keyboard hotswitch
@@ -414,9 +431,9 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-    tty.close();
-    Object.keys(extraTtys).forEach(key => {
-        if (extraTtys[key] !== null) {
+    if (tty) tty.close();
+    Object.keys(extraTtys || {}).forEach(key => {
+        if (extraTtys[key] && typeof extraTtys[key].close === "function") {
             extraTtys[key].close();
         }
     });

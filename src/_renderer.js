@@ -499,7 +499,7 @@ async function initUI() {
     };
     window.currentTerm = 0;
     window.term[0].onprocesschange = p => {
-        document.getElementById("shell_tab0").innerHTML = `<p>MAIN - ${p}</p>`;
+        document.getElementById("shell_tab0").querySelector("p").textContent = `MAIN - ${p}`;
     };
     // Prevent losing hardware keyboard focus on the terminal when using touch keyboard
     window.onmouseup = e => {
@@ -523,6 +523,8 @@ async function initUI() {
     if (window.performance.navigation.type === 1) {
         window.term[window.currentTerm].resendCWD();
     }
+
+    window.restoreShellTabs();
 
     await _delay(200);
 
@@ -570,39 +572,51 @@ window.focusShellTab = number => {
         window.term[number] = null;
 
         document.getElementById("shell_tab" + number).innerHTML = "<p>LOADING...</p>";
-        ipc.send("ttyspawn", "true");
-        ipc.once("ttyspawn-reply", (e, r) => {
+        ipc.invoke("ttyspawn", number).then(r => {
             if (r.startsWith("ERROR")) {
                 document.getElementById("shell_tab" + number).innerHTML = "<p>ERROR</p>";
+                delete window.term[number];
             } else if (r.startsWith("SUCCESS")) {
-                let port = Number(r.substr(9));
-
-                window.term[number] = new Terminal({
-                    role: "client",
-                    parentId: "terminal" + number,
-                    port
-                });
-
-                window.term[number].onclose = e => {
-                    delete window.term[number].onprocesschange;
-                    document.getElementById("shell_tab" + number).innerHTML = "<p>EMPTY</p>";
-                    document.getElementById("terminal" + number).innerHTML = "";
-                    window.term[number].term.dispose();
-                    delete window.term[number];
-                    window.useAppShortcut("PREVIOUS_TAB");
-                };
-
-                window.term[number].onprocesschange = p => {
-                    document.getElementById("shell_tab" + number).innerHTML = `<p>#${number + 1} - ${p}</p>`;
-                };
-
-                document.getElementById("shell_tab" + number).innerHTML = `<p>::${port}</p>`;
+                window.attachShellTab(number, Number(r.substr(9)));
                 setTimeout(() => {
                     window.focusShellTab(number);
                 }, 500);
             }
         });
     }
+};
+
+// Connects tab `number` to the extra terminal backend listening on `port`
+window.attachShellTab = (number, port) => {
+    window.term[number] = new Terminal({
+        role: "client",
+        parentId: "terminal" + number,
+        port
+    });
+
+    window.term[number].onclose = e => {
+        delete window.term[number].onprocesschange;
+        document.getElementById("shell_tab" + number).innerHTML = "<p>EMPTY</p>";
+        document.getElementById("terminal" + number).innerHTML = "";
+        window.term[number].term.dispose();
+        delete window.term[number];
+        window.useAppShortcut("PREVIOUS_TAB");
+    };
+
+    window.term[number].onprocesschange = p => {
+        document.getElementById("shell_tab" + number).querySelector("p").textContent = `#${number + 1} - ${p}`;
+    };
+
+    document.getElementById("shell_tab" + number).querySelector("p").textContent = `::${port}`;
+};
+
+// After a UI reload, reattach the extra terminals that kept running in the backend
+window.restoreShellTabs = async () => {
+    let ttys = await ipc.invoke("tty-list");
+    ttys.forEach(({port, tab}) => {
+        if (!(tab >= 1 && tab <= 4) || typeof window.term[tab] !== "undefined") return;
+        window.attachShellTab(tab, port);
+    });
 };
 
 // Settings editor

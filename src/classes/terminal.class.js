@@ -177,21 +177,8 @@ class Terminal {
             let sockHost = opts.host || "127.0.0.1";
             let sockPort = this.port;
 
-            this.socket = new WebSocket("ws://"+sockHost+":"+sockPort);
-            this.socket.onopen = () => {
-                let attachAddon = new AttachAddon(this.socket);
-                this.term.loadAddon(attachAddon);
-                this.fit();
-            };
-            this.socket.onerror = e => {throw JSON.stringify(e)};
-            this.socket.onclose = e => {
-                if (this.onclose) {
-                    this.onclose(e);
-                }
-            };
-
             this.lastSoundFX = Date.now();
-            this.socket.addEventListener("message", e => {
+            this._onSocketMessage = e => {
                 let d = Date.now();
 
                 if (d - this.lastSoundFX > 30) {
@@ -212,6 +199,26 @@ class Terminal {
                         window.mods.globe.addTemporaryConnectedMarker(ip);
                     });
                 }
+            };
+
+            // The backend only accepts WebSocket clients that present the per-terminal
+            // token, which is handed out over IPC to this window only.
+            this.Ipc.invoke("tty-token", sockPort).then(token => {
+                if (typeof token !== "string") throw new Error(`No terminal backend on port ${sockPort}`);
+
+                this.socket = new WebSocket(`ws://${sockHost}:${sockPort}/?token=${encodeURIComponent(token)}`);
+                this.socket.onopen = () => {
+                    let attachAddon = new AttachAddon(this.socket);
+                    this.term.loadAddon(attachAddon);
+                    this.fit();
+                };
+                this.socket.onerror = e => {throw JSON.stringify(e)};
+                this.socket.onclose = e => {
+                    if (this.onclose) {
+                        this.onclose(e);
+                    }
+                };
+                this.socket.addEventListener("message", this._onSocketMessage);
             });
 
             let parent = document.getElementById(opts.parentId);
@@ -424,36 +431,63 @@ class Terminal {
                 this.onclosed(code, signal);
             });
 
+            // Recent output, replayed when the frontend reconnects (e.g. after a UI reload)
+            // so the terminal does not come back blank. Terminal queries (device attributes,
+            // cursor position, color queries) are stripped so xterm.js does not answer them
+            // again into the shell's input.
+            this._history = "";
+            this._historyLimit = 100000;
+            this._stripTermQueries = data => data
+                .replace(/\x1b\[[>?=]?[0-9;]*[cn]/g, "")
+                .replace(/\x1b\][0-9]+;\?(\x07|\x1b\\)/g, "");
+
+            this._ws = null;
+            this.tty.onData(data => {
+                this._nextTickUpdateTtyCWD = true;
+                this._nextTickUpdateProcess = true;
+
+                this._history += data;
+                if (this._history.length > this._historyLimit) {
+                    this._history = this._history.slice(-this._historyLimit);
+                }
+
+                if (this._ws && this._ws.readyState === this._ws.OPEN) {
+                    this._ws.send(data);
+                }
+            });
+
+            // Only the app window gets this token (see the "tty-token" IPC handler in _boot.js).
+            // Checking the Origin header is not enough: browsers send "Origin: null" from
+            // sandboxed iframes and data: URLs, see CVE-2023-30856.
+            this.token = require("crypto").randomBytes(32).toString("hex");
+            const expectedToken = Buffer.from(this.token);
+            const hasValidToken = reqUrl => {
+                let given;
+                try {
+                    given = new URL(reqUrl, "ws://127.0.0.1").searchParams.get("token");
+                } catch(e) {
+                    return false;
+                }
+                if (typeof given !== "string") return false;
+                given = Buffer.from(given);
+                return given.length === expectedToken.length && require("crypto").timingSafeEqual(given, expectedToken);
+            };
+
             this.wss = new this.Websocket({
+                host: "127.0.0.1",
                 port: this.port,
                 clientTracking: true,
                 verifyClient: info => {
-                    // Security fix for CVE-2023-30856: Verify Origin header to prevent cross-site websocket hijacking
-                    // Only allow connections from local file:// protocol (Electron app) or null origin
-                    const origin = info.origin;
-                    const isLocalOrigin = origin === "null" || (typeof origin === "string" && origin.startsWith("file://"));
                     const remoteAddress = (info.req && info.req.socket) ? info.req.socket.remoteAddress : null;
-                    const isLoopbackClient = remoteAddress === "127.0.0.1" || remoteAddress === "::1" || remoteAddress === "::ffff:127.0.0.1";
-                    
-                    // Also check that only one client is connected at a time
-                    if (this.wss.clients.size >= 1) {
-                        return false;
-                    }
-                    
-                    // Reject connections from web origins (http://, https://)
-                    if (!isLocalOrigin) {
-                        return false;
-                    }
+                    const isLoopbackClient = remoteAddress === "127.0.0.1" || remoteAddress === "::ffff:127.0.0.1";
+                    if (!isLoopbackClient) return false;
 
-                    // Reject remote clients even when origin is omitted or spoofed
-                    if (!isLoopbackClient) {
-                        return false;
-                    }
-                    
-                    return true;
+                    if (typeof info.origin === "string" && /^https?:/i.test(info.origin)) return false;
+
+                    return hasValidToken(info.req.url);
                 }
             });
-            this.Ipc.on("terminal_channel-"+this.port, (e, ...args) => {
+            this._ipcHandler = (e, ...args) => {
                 switch(args[0]) {
                     case "Renderer startup":
                         this.renderer = e.sender;
@@ -477,28 +511,38 @@ class Terminal {
                     default:
                         return;
                 }
-            });
+            };
+            this.Ipc.on("terminal_channel-"+this.port, this._ipcHandler);
+
             this.wss.on("connection", ws => {
+                // A reloaded frontend may connect before the old socket is fully closed
+                if (this._ws && this._ws !== ws) {
+                    this._ws.terminate();
+                }
+                const isReconnect = this._history.length > 0 && this._hadClient === true;
+                this._hadClient = true;
+                this._ws = ws;
+
+                if (isReconnect) {
+                    ws.send(this._stripTermQueries(this._history));
+                }
                 this.onopened(this.tty._pid);
+
                 ws.on("close", (code, reason) => {
+                    if (this._ws !== ws) return;
+                    this._ws = null;
                     this.ondisconnected(code, reason);
                 });
                 ws.on("message", msg => {
-                    this.tty.write(msg);
-                });
-                this.tty.onData(data => {
-                    this._nextTickUpdateTtyCWD = true;
-                    this._nextTickUpdateProcess = true;
-                    try {
-                        ws.send(data);
-                    } catch (e) {
-                        // Websocket closed
-                    }
+                    this.tty.write(msg.toString());
                 });
             });
 
             this.close = () => {
-                this.tty.kill();
+                clearInterval(this._tick);
+                this.Ipc.removeListener("terminal_channel-"+this.port, this._ipcHandler);
+                this.wss.close();
+                if (!this._closed) this.tty.kill();
                 this._closed = true;
             };
         } else {
