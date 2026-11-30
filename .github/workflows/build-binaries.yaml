@@ -3,39 +3,14 @@ name: Build packaged binaries
 on: [push, pull_request]
 
 jobs:
+  # Linux packages are built inside Ubuntu 22.04 (glibc 2.35) so that the native module
+  # node-pty also loads on Ubuntu 22.04+ and Debian 12+; see tools/build-linux-in-container.sh
   build-linux:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Cache node modules
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-node-modules
-      with:
-        # npm cache files are stored in `~/.npm` on Linux/macOS
-        path: ~/.npm
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Cache Electron binaries
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-electron-bins
-      with:
-        # cache location is described here:
-        # https://github.com/electron/get#how-it-works
-        path: ~/.cache/electron
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Setup Node.js
-      uses: actions/setup-node@v4
-      with:
-        node-version: 24
-    - name: Install build deps
-      run: npm install
-    - name: Run prebuild script
-      run: npm run prebuild-linux
-    - name: Test application startup dependencies
-      run: npm --prefix prebuild-src test
     - name: Build for x64 (AppImage and deb)
-      run: ./node_modules/.bin/electron-builder build -l --x64 --publish never
+      run: docker run --rm -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /work ubuntu:22.04 tools/build-linux-in-container.sh x64
     - uses: actions/upload-artifact@v4
       with:
         name: Linux-x64
@@ -52,29 +27,8 @@ jobs:
       uses: docker/setup-qemu-action@v3
       with:
         platforms: arm
-    - name: Cache node modules
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-node-modules
-      with:
-        # npm cache files are stored in `~/.npm` on Linux/macOS
-        path: ~/.npm
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Cache Electron binaries
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-electron-bins
-      with:
-        path: ~/.cache/electron
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Run prebuild outside of QEMU emulator
-      run: npm install && rsync -a --info=progress2 src/ prebuild-src --exclude node_modules && node prebuild-minify.js && rm -rf node_modules
-    - name: Build for armv7l
-      run: |
-        docker run --rm --platform linux/arm/v7 \
-          -v "$PWD":/work -w /work \
-          node:22-bookworm \
-          bash -lc "apt-get update && apt-get install -y --no-install-recommends ruby binutils && gem install --no-document fpm && npm install --ignore-scripts && USE_SYSTEM_FPM=true ./node_modules/.bin/electron-builder build -l --armv7l --publish never"
+    - name: Build for armv7l (AppImage and deb)
+      run: docker run --rm --platform linux/arm/v7 -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /work ubuntu:22.04 tools/build-linux-in-container.sh armv7l
     - uses: actions/upload-artifact@v4
       with:
         name: Linux-armv7l
@@ -91,28 +45,8 @@ jobs:
       uses: docker/setup-qemu-action@v3
       with:
         platforms: arm64
-    - name: Cache node modules
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-node-modules
-      with:
-        path: ~/.npm
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Cache Electron binaries
-      uses: actions/cache@v4
-      env:
-        cache-name: cache-electron-bins
-      with:
-        path: ~/.cache/electron
-        key: ${{ runner.os }}-build-${{ env.cache-name }}-${{ hashFiles('**/package-lock.json') }}
-    - name: Run prebuild outside of QEMU emulator
-      run: npm install && rsync -a --info=progress2 src/ prebuild-src --exclude node_modules && node prebuild-minify.js && rm -rf node_modules
-    - name: Build for arm64
-      run: |
-        docker run --rm --platform linux/arm64 \
-          -v "$PWD":/work -w /work \
-          node:24-bookworm \
-          bash -lc "apt-get update && apt-get install -y --no-install-recommends ruby binutils && gem install --no-document fpm && npm install --ignore-scripts && USE_SYSTEM_FPM=true ./node_modules/.bin/electron-builder build -l --arm64 --publish never"
+    - name: Build for arm64 (AppImage and deb)
+      run: docker run --rm --platform linux/arm64 -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /work ubuntu:22.04 tools/build-linux-in-container.sh arm64
     - uses: actions/upload-artifact@v4
       with:
         name: Linux-arm64

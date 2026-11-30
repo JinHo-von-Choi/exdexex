@@ -90,6 +90,25 @@ After launching exDEXex for the first time, default configuration files will be 
 
 When reporting an issue, please test to see if it also occurs after deleting this directory to have it recreated with default settings (create a backup first).
 
+## Terminal interface over SSH
+
+The Linux `.deb` package also installs `exdexex-tui`: the same interface drawn with text characters around a real shell, for when you connect to a machine over SSH. It needs no display server, but the package's GUI libraries (GTK, X11, ALSA) must be installed, which the package dependencies take care of. It runs on Ubuntu 22.04+ and Debian 12+.
+
+- `exdexex-tui` starts it in the current terminal. `exit` in its shell ends it.
+- `F12` opens the menu: enlarge the shell, change the glyphs (braille, blocks, ASCII), or go back to the plain shell.
+- Full-screen programs such as `vim`, `less` and `htop` get the whole terminal while they run.
+
+To start it automatically on interactive SSH logins (off by default):
+
+```sh
+sudo exdexex-tui --enable-autostart          # all users except root
+exdexex-tui --enable-autostart --user        # only you
+exdexex-tui --disable-autostart --user       # opt out
+sudo exdexex-tui --update-geoip              # locations on the globe (GeoLite2)
+```
+
+It only starts for interactive SSH logins (bash, sh, zsh, fish); `scp`, `rsync` and `ssh host command` are not affected. If it fails or hangs, the login continues with the normal shell, and after three failures within ten minutes autostart pauses until `exdexex-tui --reset`. To skip it once: `ssh -t host 'EXDEXEX_TUI=0 exec $SHELL -l'`. To block it for everyone, create `/etc/exdexex/tui-disabled`. See `exdexex-tui --help` for all options.
+
 ## Useful commands for the nerds
 
 **IMPORTANT NOTE:** the following instructions are meant for running exDEXex from the latest unoptimized, unreleased, development version. If you'd like to get stable software instead, refer to [these](#how-do-i-get-it) instructions. As of today, only Linux is officially tested and supported.
@@ -113,6 +132,12 @@ Note: Due to native modules, you can only build targets for the host OS you are 
 - `npm run build-linux` or `build-windows` or `build-darwin`
 
 The script will minify the source code, recompile native dependencies and create distributable assets in the `dist` folder.
+
+Linux packages built on a recent distribution only run on systems with the same or a newer glibc. To build packages that run on Ubuntu 22.04+ and Debian 12+, build inside Ubuntu 22.04 with Docker:
+
+```sh
+docker run --rm -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /work ubuntu:22.04 tools/build-linux-in-container.sh x64
+```
 
 #### Getting the bleeding edge
 If you're interested in running the latest in-development version but don't want to compile source code yourself, you can can get pre-built nightly binaries on [GitHub Actions](https://github.com/JinHo-von-Choi/exdexex/actions): click the latest commits, and download the artifacts bundle for your OS.

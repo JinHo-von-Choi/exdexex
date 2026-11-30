@@ -102,8 +102,31 @@
       "deleteAppDataOnUninstall": true
     },
     "deb": {
-      "artifactName": "exdexex_${version}_${arch}.${ext}"
-    }
+      "artifactName": "exdexex_${version}_${arch}.${ext}",
+      "afterInstall": "build/deb/after-install.tpl",
+      "afterRemove": "build/deb/after-remove.tpl",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2 | libasound2t64"
+      ]
+    },
+    "asarUnpack": [
+      "node_modules/node-pty/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "build/tui",
+        "to": "tui"
+      }
+    ]
   },
   "dependencies": {
     "@electron/rebuild": "4.2.1",
