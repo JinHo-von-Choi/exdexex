@@ -28,8 +28,10 @@ function lerpRect(a, b, p) {
 }
 
 class Intro {
-    constructor(kind) {
+    // useImage: the logo is shown as an image by the app, so it is not drawn as text
+    constructor(kind, useImage = false) {
         this.kind = kind;
+        this.useImage = useImage;
         this.start = Date.now();
         this.duration = DURATION[kind] || 0;
     }
@@ -40,6 +42,17 @@ class Intro {
 
     done() {
         return this.elapsed() >= this.duration;
+    }
+
+    phase() {
+        const t = this.elapsed();
+        if (this.kind !== "full") return t < 250 ? "frame" : "panels";
+        return t < 400 ? "boot" : t < 800 ? "logo" : t < 1200 ? "frame" : "panels";
+    }
+
+    // Cell where the logo starts (top left of its text) on a screen of cols x rows
+    static logoOrigin(cols, rows) {
+        return { x: Math.floor((cols - LOGO_W) / 2), y: Math.floor((rows - LOGO.length) / 2) };
     }
 
     // Time after which keys go to the shell anyway (the prompt is shown)
@@ -75,7 +88,7 @@ class Intro {
 
         if (full && t < frameStart) {
             screen.fill(0, 0, cols, rows, { fg: th.fg, bg });
-            this.drawLogo(screen, th, glyphs, t >= 550 && t < 650 ? (Math.floor(t / 40) % 2 ? 2 : -2) : 0);
+            if (!this.useImage) this.drawLogo(screen, th, glyphs, t >= 550 && t < 650 ? (Math.floor(t / 40) % 2 ? 2 : -2) : 0);
             return null;
         }
 
@@ -85,8 +98,15 @@ class Intro {
             const lw = Math.min(cols, LOGO_W + 4), lh = LOGO.length + 2;
             const from = { x: Math.floor((cols - lw) / 2), y: Math.floor((rows - lh) / 2), w: lw, h: lh };
             const r = lerpRect(from, center, p);
+            if (p > 0.6) {
+                // The shell shows only inside the unfolding frame
+                app.drawShell(screen);
+                screen.fill(0, 0, cols, Math.max(0, r.y), { fg: th.fg, bg });
+                screen.fill(0, r.y + r.h, cols, Math.max(0, rows - r.y - r.h), { fg: th.fg, bg });
+                screen.fill(0, r.y, Math.max(0, r.x), r.h, { fg: th.fg, bg });
+                screen.fill(r.x + r.w, r.y, Math.max(0, cols - r.x - r.w), r.h, { fg: th.fg, bg });
+            }
             if (layout.mode !== "single" && layout.mode !== "zoom") box(screen, r, p > 0.7 ? app.title() : "", th.accent, bg, glyphs, th.bright);
-            if (p > 0.6) app.drawShell(screen);
             const msg = `ACCESS GRANTED // ${app.userHost()}`;
             if (p < 0.9) screen.text(Math.floor((cols - msg.length) / 2), r.y + Math.floor(r.h / 2), msg, { fg: th.bright, bg, at: A.BOLD });
             return null;
@@ -99,7 +119,7 @@ class Intro {
     }
 
     drawLogo(screen, th, glyphs, shift) {
-        const x0 = Math.floor((screen.cols - LOGO_W) / 2), y0 = Math.floor((screen.rows - LOGO.length) / 2);
+        const { x: x0, y: y0 } = Intro.logoOrigin(screen.cols, screen.rows);
         LOGO.forEach((line, i) => {
             const text = glyphs === "ascii" ? line.replace(/[█▀▄]/g, "#") : line;
             // The glitch moves the upper and lower halves apart for a moment
@@ -123,4 +143,4 @@ class Intro {
     }
 }
 
-module.exports = { Intro, DURATION };
+module.exports = { Intro, DURATION, LOGO, LOGO_W };

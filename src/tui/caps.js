@@ -33,6 +33,7 @@ function fromEnv(env, config) {
         version: "",
         rtt: null,
         answered: false,
+        cellSize: null,
         querySkipped: NO_QUERY_TERMS.test(term)
     };
 }
@@ -71,6 +72,8 @@ function detect({ env, config, write, onReply }) {
                 caps.sync = m[1] === "1" || m[1] === "2";
             } else if (/^\x1b_Gi=31;OK/.test(seq)) {
                 caps.kitty = true;
+            } else if ((m = /^\x1b\[6;(\d+);(\d+)t$/.exec(seq))) {
+                caps.cellSize = { height: Number(m[1]), width: Number(m[2]) };
             }
         });
         const timer = setTimeout(finish, QUERY_TIMEOUT_MS);
@@ -79,6 +82,7 @@ function detect({ env, config, write, onReply }) {
             "\x1bP+q524742\x1b\\" +            // XTGETTCAP "RGB"
             "\x1b[?2026$p" +                   // DECRQM synchronized output
             "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\" +  // kitty graphics query
+            "\x1b[16t" +                       // cell size in pixels (for sixel)
             "\x1b[c"                           // DA1, answered last by every terminal
         );
     });

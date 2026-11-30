@@ -212,7 +212,12 @@ class App {
         if (!this.config.intro || this.saveMode || this.layout.mode === "zoom") kind = null;
         else if (st.lastLogin && now - st.lastLogin < 5 * 60 * 1000) kind = null;
         else if (st.version !== VERSION || !st.lastFullIntro || now - st.lastFullIntro > 24 * 3600 * 1000) kind = "full";
-        if (kind) this.intro = new Intro(kind);
+        const { LOGO_W } = require("./intro.js");
+        const c = this.caps;
+        const imageOk = kind === "full" && !c.inMultiplexer && (c.kitty || c.iterm2 || (c.sixel && c.cellSize)) &&
+            this.screen.cols >= LOGO_W + 4 && this.screen.rows >= 10;
+        if (kind) this.intro = new Intro(kind, imageOk);
+        this.logoImage = imageOk ? "pending" : null;
         const next = Object.assign({}, st, { lastLogin: now, version: VERSION });
         if (kind === "full") next.lastFullIntro = now;
         saveState(next);
@@ -221,6 +226,7 @@ class App {
     endIntro() {
         if (!this.intro) return;
         this.intro = null;
+        this.updateLogoImage();
         this.scheduleRender(0);
     }
 
@@ -435,6 +441,7 @@ class App {
         const glyphs = this.caps.glyphs;
 
         let reveal = { panels: 1, arc: 1 };
+        this.updateLogoImage();
         if (this.intro) {
             const r = this.intro.draw(screen, this);
             if (r === null) return this.flush(false);
@@ -461,11 +468,34 @@ class App {
         this.flush(!this.menu && !this.intro);
     }
 
+    // Logo image of the intro: sent once when the logo phase starts, removed after it
+    updateLogoImage() {
+        const inLogo = this.intro && this.intro.useImage && this.intro.phase() === "logo";
+        if (this.logoImage === "pending" && inLogo) {
+            this.logoImage = "shown";
+            this.pendingImage = true;
+        } else if (this.logoImage === "shown" && !inLogo) {
+            this.logoImage = "done";
+            this.out(require("./logo-image.js").clearLogo(this.caps));
+            this.screen.invalidate();       // repaint the cells under the image
+        }
+    }
+
+    imageSequence() {
+        if (!this.pendingImage) return "";
+        this.pendingImage = false;
+        const { Intro, LOGO } = require("./intro.js");
+        const o = Intro.logoOrigin(this.screen.cols, this.screen.rows);
+        const seq = require("./logo-image.js").encodeLogo(LOGO, this.theme, this.caps);
+        return seq ? `\x1b[${o.y + 1};${o.x}H${seq}` : "";
+    }
+
     flush(showCursor) {
         let out = this.cursorShown ? "\x1b[?25l" : "";
         this.cursorShown = false;
         out += this.syncClientModes();
         out += this.screen.render(this.caps.colorTier);
+        out += this.imageSequence();
         if (showCursor) {
             const c = this.shell.cursor();
             const s = this.layout.shell;
@@ -533,6 +563,7 @@ class App {
         if (this.shell && code !== EXIT_SHELL_ENDED && code !== EXIT_TO_PLAIN_SHELL) this.shell.kill("SIGHUP");
         if (!lostConnection) {
             try { process.stdout._handle.setBlocking(true); } catch (e) { /* ignore */ }
+            if (this.logoImage === "shown") writeAllSync(require("./logo-image.js").clearLogo(this.caps));
             writeAllSync(RESTORE);
         }
         try { process.stdin.setRawMode(false); } catch (e) { /* not a TTY anymore */ }
