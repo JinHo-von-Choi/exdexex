@@ -220,10 +220,11 @@ class ShellPane {
         return Boolean(name) && name !== shellName;
     }
 
+    // One SIGHUP to the shell, like a terminal hangup: the shell passes it on to its jobs.
+    // A second signal (e.g. also to the process group) can kill the shell before it does.
     kill(signal = "SIGHUP") {
-        if (this.exited) return;
+        if (this.exited || this.killedByUs) return;
         this.killedByUs = true;
-        try { process.kill(-this.pid, signal); } catch (e) { /* no such group */ }
         try { this.pty.kill(signal); } catch (e) { /* already gone */ }
     }
 }

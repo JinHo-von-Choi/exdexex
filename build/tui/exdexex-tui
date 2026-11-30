@@ -18,4 +18,5 @@ if [ -n "$EXDEXEX_TUI_READY" ]; then
     ) </dev/null >/dev/null 2>&1 &
 fi
 
-ELECTRON_RUN_AS_NODE=1 exec "$electron" "$entry" "$@"
+# A smaller young generation and heap limit keep each session about 20 MB lighter
+ELECTRON_RUN_AS_NODE=1 exec "$electron" --max-semi-space-size=2 --max-old-space-size=128 "$entry" "$@"

@@ -169,7 +169,15 @@ class Screen {
                     curX = x; curY = y;
                 }
                 if (back.fg[i] !== curFg || back.bg[i] !== curBg || back.at[i] !== curAt) {
-                    out += sgr(back.fg[i], back.bg[i], back.at[i], colorTier);
+                    if (back.at[i] !== curAt || curFg === -3) {
+                        out += sgr(back.fg[i], back.bg[i], back.at[i], colorTier);
+                    } else if (colorTier > 0) {
+                        // Same attributes: send only the color that changed
+                        const parts = [];
+                        if (back.fg[i] !== curFg) parts.push(colorOnly(back.fg[i], false, colorTier));
+                        if (back.bg[i] !== curBg) parts.push(colorOnly(back.bg[i], true, colorTier));
+                        out += `\x1b[${parts.join(";")}m`;
+                    }
                     curFg = back.fg[i]; curBg = back.bg[i]; curAt = back.at[i];
                 }
                 out += back.ch[i] || " ";
@@ -196,6 +204,12 @@ function colorCode(color, isBg, tier) {
     if (tier === 3) return `;${isBg ? 48 : 38};2;${(color >> 16) & 255};${(color >> 8) & 255};${color & 255}`;
     if (tier === 2) return `;${isBg ? 48 : 38};5;${nearestPalette(color, 256)}`;
     return colorCode(PALETTE + nearestPalette(color, 16), isBg, tier);
+}
+
+// Color as its own SGR parameter, "39"/"49" for the terminal default
+function colorOnly(color, isBg, tier) {
+    const code = colorCode(color, isBg, tier);
+    return code ? code.slice(1) : (isBg ? "49" : "39");
 }
 
 function sgr(fg, bg, at, tier) {

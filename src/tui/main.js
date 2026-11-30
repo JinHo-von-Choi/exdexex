@@ -68,6 +68,8 @@ class App {
         this.cursorShown = false;
         this.cursorStyleSent = -1;
         this.renderTimer = null;
+        this.renderDue = 0;
+        this.lastKeyAt = 0;
         this.waitingDrain = false;
         this.title_ = "";
         this.globeLon = 0;
@@ -176,7 +178,8 @@ class App {
             config: this.config,
             onUpdate: () => {
                 this.lastActivity = Date.now();
-                this.scheduleRender(16);
+                // Echo of what was just typed is drawn at once; other output is batched
+                this.scheduleRender(Date.now() - this.lastKeyAt < 150 ? 0 : 16);
             },
             onExit: ({ byUs }) => {
                 if (this.finishing) return;
@@ -244,13 +247,13 @@ class App {
         });
         scan();
         this.timers.push(setInterval(scan, 3000));
-        // Globe turns only while nothing happens in the shell
+        // Globe turns (7.5 degrees/s, 2.5 frames/s) only while nothing happens in the shell
         this.timers.push(setInterval(() => {
             if (this.saveMode || this.menu) return;
             if (Date.now() - this.lastActivity < 2000 && !this.intro) return;
-            this.globeLon -= 2;
+            this.globeLon -= 3;
             this.scheduleRender(0, true);
-        }, 250));
+        }, 400));
         // Intro animation frames
         this.timers.push(setInterval(() => {
             if (this.intro) {
@@ -321,6 +324,7 @@ class App {
         }
         if (this.finishing) return;
         this.lastActivity = Date.now();
+        this.lastKeyAt = Date.now();
 
         if (this.intro && ev.type !== "mouse") {
             this.endIntro();
@@ -501,8 +505,13 @@ class App {
 
     // Decoration-only frames are dropped while output is backed up
     scheduleRender(delay = 16, decorOnly = false) {
-        if (this.renderTimer) return;
         if (decorOnly && process.stdout.writableNeedDrain) return;
+        const due = Date.now() + delay;
+        if (this.renderTimer) {
+            if (due >= this.renderDue) return;
+            clearTimeout(this.renderTimer);     // an earlier frame is needed
+        }
+        this.renderDue = due;
         this.renderTimer = setTimeout(() => this.frame(), delay);
     }
 

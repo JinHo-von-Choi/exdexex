@@ -41,31 +41,18 @@ function dbPath() {
     return dbCandidates().find(f => fs.existsSync(f)) || null;
 }
 
-// Looks up several IPs at once, then drops the reader so its ~60 MB is freed
-async function lookup(ips) {
+// Looks up several IPs in a short-lived child process (geo-lookup.js)
+function lookup(ips) {
     const file = dbPath();
-    if (!file) return {};
-    try {
-        const maxmind = require("maxmind");
-        let reader = await maxmind.open(file, { watchForUpdates: false, cache: { max: 10 } });
-        const out = {};
-        for (const ip of ips) {
-            if (!ip || isLocalAddress(ip)) continue;
-            const r = reader.get(ip);
-            if (r && r.location && typeof r.location.latitude === "number") {
-                out[ip] = {
-                    latitude: r.location.latitude,
-                    longitude: r.location.longitude,
-                    city: r.city && r.city.names && r.city.names.en || "",
-                    country: r.country && r.country.iso_code || ""
-                };
-            }
-        }
-        reader = null;
-        return out;
-    } catch (e) {
-        return {};
-    }
+    const wanted = ips.filter(ip => ip && !isLocalAddress(ip));
+    if (!file || wanted.length === 0) return Promise.resolve({});
+    return new Promise(resolve => {
+        const env = Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: "1" });
+        require("child_process").execFile(process.execPath, [path.join(__dirname, "geo-lookup.js"), file, ...wanted],
+            { env, timeout: 15000, maxBuffer: 100000 }, (err, stdout) => {
+                try { resolve(err ? {} : JSON.parse(stdout)); } catch (e) { resolve({}); }
+            });
+    });
 }
 
 // Public IP of this server as seen from the internet (null on any failure)
