@@ -37,7 +37,9 @@ npm ci --no-audit --no-fund --ignore-scripts
 (cd src && npm ci --no-audit --no-fund --ignore-scripts)
 npm run prebuild-linux
 npm --prefix prebuild-src test
-./node_modules/.bin/electron-builder build -l "--$arch" --publish never
+# electron-builder ships no armv7l host tools for AppImage, so armv7l gets the .deb only
+if [ "$arch" = armv7l ]; then targets=deb; else targets="AppImage deb"; fi
+./node_modules/.bin/electron-builder build -l $targets "--$arch" --publish never
 npm run postbuild-linux
 
 # Files created in the mounted folder belong to the caller, not to root
