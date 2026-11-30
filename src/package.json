@@ -27,6 +27,8 @@
   "homepage": "https://github.com/JinHo-von-Choi/exdexex#readme",
   "dependencies": {
     "@electron/remote": "2.1.2",
+    "@xterm/addon-unicode11": "0.9.0",
+    "@xterm/headless": "6.0.0",
     "augmented-ui": "^1.1.2",
     "color": "3.2.1",
     "geolite2-redist": "^3.1.3",

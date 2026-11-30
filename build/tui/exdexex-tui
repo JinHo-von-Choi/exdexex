@@ -1,0 +1,21 @@
+#!/bin/sh
+# exDEXex terminal interface: runs tui/main.js with the bundled Electron in Node mode.
+here=$(dirname "$(readlink -f "$0")")
+app="${EXDEXEX_APP_DIR:-$here/..}"
+electron="${EXDEXEX_ELECTRON:-$app/exdexex}"
+entry="${EXDEXEX_TUI_ENTRY:-$app/resources/app.asar/tui/main.js}"
+
+# Watchdog used by the login hook: if the interface has not reported that it is ready
+# in time, kill it so the login continues with the normal shell. After exec, the
+# interface keeps this script's PID; the command line check guards against PID reuse.
+if [ -n "$EXDEXEX_TUI_READY" ]; then
+    pid=$$
+    (
+        sleep "${EXDEXEX_TUI_TIMEOUT:-2}"
+        if [ ! -e "$EXDEXEX_TUI_READY" ] && tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q 'tui/main.js'; then
+            kill -KILL "$pid" 2>/dev/null
+        fi
+    ) </dev/null >/dev/null 2>&1 &
+fi
+
+ELECTRON_RUN_AS_NODE=1 exec "$electron" "$entry" "$@"
