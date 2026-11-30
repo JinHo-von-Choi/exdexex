@@ -30,8 +30,10 @@ fi
 
 curl -fsSL "https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-${node_arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1
 
-npm ci --no-audit --no-fund
-(cd src && npm ci --no-audit --no-fund)
+# Install scripts of the build tools are not needed (some, like electron-winstaller's, fail
+# on ARM); electron-builder rebuilds the app's native modules (node-pty) itself
+npm ci --no-audit --no-fund --ignore-scripts
+(cd src && npm ci --no-audit --no-fund --ignore-scripts)
 npm run prebuild-linux
 npm --prefix prebuild-src test
 ./node_modules/.bin/electron-builder build -l "--$arch" --publish never
