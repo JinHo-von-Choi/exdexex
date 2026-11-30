@@ -22,10 +22,11 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils python3 make g++ rsync git >/dev/null
 if [ "$arch" != x64 ]; then
-    # electron-builder's bundled fpm is x64-only
-    apt-get install -y -qq --no-install-recommends ruby binutils >/dev/null
+    # electron-builder downloads no fpm or 7-Zip builds for armv7l; use the distribution's
+    apt-get install -y -qq --no-install-recommends ruby binutils p7zip-full >/dev/null
     gem install --no-document fpm >/dev/null
     export USE_SYSTEM_FPM=true
+    export ELECTRON_BUILDER_7ZIP_PATH="$(command -v 7za)"
 fi
 
 curl -fsSL "https://nodejs.org/dist/v${node_version}/node-v${node_version}-linux-${node_arch}.tar.xz" | tar -xJ -C /usr/local --strip-components=1
