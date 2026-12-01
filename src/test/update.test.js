@@ -18,15 +18,14 @@ const assets = [
     "exDEXex-macOS-x64.dmg",
     "exDEXex-Windows-x64.exe",
     "exdexex_0.1.1_amd64.deb",
-    "exdexex_0.1.1_arm64.deb",
-    "exdexex_0.1.1_armv7l.deb"
+    "exdexex_0.1.1_arm64.deb"
 ].map(name => ({ name }));
 
 test("the installer matching the install type and CPU is picked", () => {
     const pick = (kind, arch) => (pickAsset(assets, kind, arch) || {}).name;
     assert.strictEqual(pick("deb", "x64"), "exdexex_0.1.1_amd64.deb");
     assert.strictEqual(pick("deb", "arm64"), "exdexex_0.1.1_arm64.deb");
-    assert.strictEqual(pick("deb", "arm"), "exdexex_0.1.1_armv7l.deb");
+    assert.strictEqual(pick("deb", "arm"), undefined);
     assert.strictEqual(pick("appimage", "x64"), "exDEXex-Linux-x86_64.AppImage");
     assert.strictEqual(pick("appimage", "arm"), undefined);
     assert.strictEqual(pick("nsis", "x64"), "exDEXex-Windows-x64.exe");

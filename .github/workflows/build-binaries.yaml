@@ -19,24 +19,6 @@ jobs:
           dist/*.deb
         if-no-files-found: error
 
-  build-linux-armv7l:
-    runs-on: ubuntu-latest
-    steps:
-    - uses: actions/checkout@v4
-    - name: Setup QEMU
-      uses: docker/setup-qemu-action@v3
-      with:
-        platforms: arm
-    - name: Build for armv7l (AppImage and deb)
-      run: docker run --rm --platform linux/arm/v7 -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /work ubuntu:22.04 tools/build-linux-in-container.sh armv7l
-    - uses: actions/upload-artifact@v4
-      with:
-        name: Linux-armv7l
-        path: |
-          dist/*.AppImage
-          dist/*.deb
-        if-no-files-found: error
-
   build-linux-arm64:
     runs-on: ubuntu-latest
     steps:
@@ -116,7 +98,7 @@ jobs:
   # Pushing a tag like v0.1.0 publishes a GitHub release with every installer and AppImage
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-linux, build-linux-armv7l, build-linux-arm64, build-windows, build-darwin]
+    needs: [build-linux, build-linux-arm64, build-windows, build-darwin]
     runs-on: ubuntu-latest
     permissions:
       contents: write

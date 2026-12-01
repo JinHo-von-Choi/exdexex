@@ -6,13 +6,11 @@
 #
 # Usage (from the repository root):
 #   docker run --rm -v "$PWD":/work -w /work [--platform linux/arm64] ubuntu:22.04 \
-#       tools/build-linux-in-container.sh <x64|arm64|armv7l>
+#       tools/build-linux-in-container.sh <x64|arm64>
 set -eu
 
-arch="${1:?usage: $0 <x64|arm64|armv7l>}"
-# Node 24 publishes no armv7l builds
+arch="${1:?usage: $0 <x64|arm64>}"
 case "$arch" in
-    armv7l) node_version=22.23.5; node_arch=armv7l ;;
     arm64)  node_version=24.22.3; node_arch=arm64 ;;
     x64)    node_version=24.22.3; node_arch=x64 ;;
     *) echo "unknown arch: $arch" >&2; exit 2 ;;
@@ -22,7 +20,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends ca-certificates curl xz-utils python3 make g++ rsync git >/dev/null
 if [ "$arch" != x64 ]; then
-    # electron-builder downloads no fpm or 7-Zip builds for armv7l; use the distribution's
+    # electron-builder downloads no fpm or 7-Zip builds for ARM; use the distribution's
     apt-get install -y -qq --no-install-recommends ruby binutils p7zip-full >/dev/null
     gem install --no-document fpm >/dev/null
     export USE_SYSTEM_FPM=true
@@ -37,9 +35,7 @@ npm ci --no-audit --no-fund --ignore-scripts
 (cd src && npm ci --no-audit --no-fund --ignore-scripts)
 npm run prebuild-linux
 npm --prefix prebuild-src test
-# electron-builder ships no armv7l host tools for AppImage, so armv7l gets the .deb only
-if [ "$arch" = armv7l ]; then targets=deb; else targets="AppImage deb"; fi
-./node_modules/.bin/electron-builder build -l $targets "--$arch" --publish never
+./node_modules/.bin/electron-builder build -l AppImage deb "--$arch" --publish never
 npm run postbuild-linux
 
 # Files created in the mounted folder belong to the caller, not to root

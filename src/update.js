@@ -87,7 +87,7 @@ function installKind({ platform = process.platform, env = process.env, execPath 
 }
 
 const ARCH_NAMES = {
-    deb: { x64: "amd64", arm64: "arm64", arm: "armv7l" },
+    deb: { x64: "amd64", arm64: "arm64" },
     appimage: { x64: "x86_64", arm64: "arm64" },
     nsis: { x64: "x64" },
     dmg: { x64: "x64", arm64: "x64" }       // only an Intel build is published; Rosetta runs it
