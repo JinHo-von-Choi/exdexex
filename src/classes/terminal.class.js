@@ -304,8 +304,9 @@ class Terminal {
                     this.term.clearSelection();
                     this.clipboard.didCopy = true;
                 },
-                paste: () => {
-                    this.write(remote.clipboard.readText());
+                paste: async () => {
+                    // clipboard.readText() returns a Promise from Electron 44 on
+                    this.write(await remote.clipboard.readText());
                     this.clipboard.didCopy = false;
                 },
                 didCopy: false
