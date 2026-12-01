@@ -1,6 +1,8 @@
 // Layout and panels around the shell.
 const { Screen, A } = require("./screen.js");
 const { DotCanvas, renderGlobe } = require("./globe.js");
+const text = require("./text.js");
+const { tr } = text;
 
 const LEFT_W = 26;
 const RIGHT_W = 28;
@@ -140,6 +142,19 @@ function fmtUptime(s) {
 
 function pad2(n) { return String(n).padStart(2, "0"); }
 
+// Column where the values after a group of labels start: the widest label plus a gap,
+// at least `min` so English keeps its usual layout
+function labelColumn(labels, min) {
+    return Math.max(min, ...labels.map(l => Screen.textWidth(l) + 2));
+}
+
+// "TUE DEC 01 2026" in English, "2026년 12월 1일 (화)" in other languages
+function dateLine(now) {
+    const tr = text.current();
+    if (tr.language === "en") return now.toDateString().toUpperCase();
+    return new Intl.DateTimeFormat(tr.locale, { year: "numeric", month: "long", day: "numeric", weekday: "short" }).format(now);
+}
+
 function placeName(loc) {
     if (!loc) return null;
     return "~" + [loc.city, loc.country].filter(Boolean).join(", ");
@@ -149,7 +164,7 @@ function placeName(loc) {
 // switch sections on one after another.
 function drawLeft(screen, r, d, t, glyphs, reveal = 1) {
     const bg = t.bg;
-    box(screen, r, "SYSTEM", t.dim, bg, glyphs, t.accent);
+    box(screen, r, tr("tui.system"), t.dim, bg, glyphs, t.accent);
     screen.fill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, { fg: t.fg, bg });
     const x = r.x + 2, w = r.w - 4;
     let y = r.y + 2;
@@ -162,11 +177,12 @@ function drawLeft(screen, r, d, t, glyphs, reveal = 1) {
         const used = bigText(screen, x, y, `${pad2(now.getHours())}:${pad2(now.getMinutes())}`, strong, glyphs);
         screen.text(x + used, y + 2, pad2(now.getSeconds()), value);
         y += 4;
-        screen.text(x, y, now.toDateString().toUpperCase(), label, w);
+        screen.text(x, y, dateLine(now), label, w);
         y += 2;
-        screen.text(x, y, "UPTIME", label); screen.text(x + 8, y, fmtUptime(d.uptime), value, w - 8);
+        const lc = labelColumn([tr("tui.uptime"), tr("tui.load")], 8);
+        screen.text(x, y, tr("tui.uptime"), label); screen.text(x + lc, y, fmtUptime(d.uptime), value, w - lc);
         y++;
-        screen.text(x, y, "LOAD", label); screen.text(x + 8, y, d.load.map(v => v.toFixed(1)).join(" "), value, w - 8);
+        screen.text(x, y, tr("tui.load"), label); screen.text(x + lc, y, d.load.map(v => v.toFixed(1)).join(" "), value, w - lc);
         y += 2;
     } else y += 9;
 
@@ -174,7 +190,7 @@ function drawLeft(screen, r, d, t, glyphs, reveal = 1) {
         screen.text(x, y, "CPU", strong);
         const pct = `${Math.round(d.cpu.total)}%`;
         screen.text(x + w - pct.length, y, pct, value);
-        screen.text(x + 4, y, `${d.hw.cores} cores`, label, w - 4 - pct.length - 1);
+        screen.text(x + 4, y, tr("tui.cores", { n: d.hw.cores }), label, w - 4 - pct.length - 1);
         y++;
         graph(screen, x, y, w, 3, d.cpuHistory, t.accent, bg, glyphs);
         y += 4;
@@ -197,8 +213,10 @@ function drawLeft(screen, r, d, t, glyphs, reveal = 1) {
     } else y += 6;
 
     if (show(3) && y < r.y + r.h - 3) {
-        screen.text(x, y, "TOP", strong);
-        screen.text(x + 4, y, `${d.procCount || ""} tasks`, label, w - 4);
+        const top = tr("tui.top");
+        const tx = Screen.textWidth(top) + 1;
+        screen.text(x, y, top, strong);
+        if (d.procCount) screen.text(x + tx, y, tr("tui.tasks", { n: d.procCount }), label, w - tx);
         y++;
         for (const p of d.procs) {
             if (y >= r.y + r.h - 1) break;
@@ -213,7 +231,7 @@ function drawLeft(screen, r, d, t, glyphs, reveal = 1) {
 // Right panel: network, globe, locations, traffic
 function drawRight(screen, r, d, t, glyphs, globe, reveal = 1, compact = null) {
     const bg = t.bg;
-    box(screen, r, "NETWORK", t.dim, bg, glyphs, t.accent);
+    box(screen, r, tr("tui.network"), t.dim, bg, glyphs, t.accent);
     screen.fill(r.x + 1, r.y + 1, r.w - 2, r.h - 2, { fg: t.fg, bg });
     const x = r.x + 2, w = r.w - 4;
     let y = r.y + 2;
@@ -233,8 +251,9 @@ function drawRight(screen, r, d, t, glyphs, globe, reveal = 1, compact = null) {
     }
 
     if (reveal > 0.2) {
-        screen.text(x, y, n.iface ? "ONLINE" : "OFFLINE", n.iface ? strong : { fg: t.alert, bg, at: A.BOLD });
-        screen.text(x + 8, y, n.iface || "no route", label, w - 8);
+        const sc = labelColumn([tr("net.online"), tr("net.offline")], 8);
+        screen.text(x, y, n.iface ? tr("net.online") : tr("net.offline"), n.iface ? strong : { fg: t.alert, bg, at: A.BOLD });
+        screen.text(x + sc, y, n.iface || tr("tui.noRoute"), label, w - sc);
         y++;
         screen.text(x, y, d.publicIp || n.ip4 || "--", value, w);
         y += 2;
@@ -253,11 +272,12 @@ function drawRight(screen, r, d, t, glyphs, globe, reveal = 1, compact = null) {
     y += globeRows + 1;
 
     if (reveal > 0.6) {
-        const you = d.clientLocal ? "LOCAL NETWORK" : (placeName(d.clientLoc) || d.clientIp || "--");
-        screen.text(x, y, "YOU", label); screen.text(x + 6, y, you, value, w - 6);
+        const you = d.clientLocal ? tr("tui.localNetwork") : (placeName(d.clientLoc) || d.clientIp || "--");
+        const lc = labelColumn([tr("tui.you"), tr("tui.host")], 6);
+        screen.text(x, y, tr("tui.you"), label); screen.text(x + lc, y, you, value, w - lc);
         y++;
         const host = placeName(d.serverLoc) || d.hostname;
-        screen.text(x, y, "HOST", label); screen.text(x + 6, y, host, value, w - 6);
+        screen.text(x, y, tr("tui.host"), label); screen.text(x + lc, y, host, value, w - lc);
         y += 2;
         screen.text(x, y, "TX", label); screen.text(x + 3, y, `${fmtBytes(n.up)}/s`, value, 9);
         screen.text(x + 13, y, "RX", label); screen.text(x + 16, y, `${fmtBytes(n.down)}/s`, value, w - 16);
@@ -270,7 +290,7 @@ function drawSummary(screen, y, cols, d, t) {
     const bg = t.bg;
     screen.fill(0, y, cols, 1, { fg: t.dim, bg });
     const now = new Date();
-    const loc = d.clientLocal ? "LOCAL" : (placeName(d.clientLoc) || "");
+    const loc = d.clientLocal ? tr("tui.local") : (placeName(d.clientLoc) || "");
     const text = ` ${pad2(now.getHours())}:${pad2(now.getMinutes())}  CPU ${Math.round(d.cpu.total)}%  MEM ${fmtBytes(d.mem.used)}/${fmtBytes(d.mem.total)}  ${loc}`;
     screen.text(0, y, text, { fg: t.dim, bg }, cols);
 }

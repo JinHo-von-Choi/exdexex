@@ -64,7 +64,12 @@
       "icon": "media/linuxIcons",
       "executableName": "exdexex",
       "synopsis": "Sci-fi terminal emulator and system monitor",
-      "maintainer": "exDEXex <https://github.com/JinHo-von-Choi/exdexex>"
+      "maintainer": "exDEXex <https://github.com/JinHo-von-Choi/exdexex>",
+      "desktop": {
+        "entry": {
+          "Comment[ko]": "공상과학 영화풍 터미널 에뮬레이터 겸 시스템 모니터"
+        }
+      }
     },
     "appImage": {
       "artifactName": "exDEXex-Linux-${arch}.AppImage"

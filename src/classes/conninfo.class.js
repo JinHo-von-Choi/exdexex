@@ -6,11 +6,11 @@ class Conninfo {
         this.parent = document.getElementById(parentId);
         this.parent.innerHTML += `<div id="mod_conninfo">
             <div id="mod_conninfo_innercontainer">
-                <h1>NETWORK TRAFFIC<i>UP / DOWN, MB/S</i></h1>
-                <h2>TOTAL<i>0B OUT, 0B IN</i></h2>
+                <h1>${_t("conninfo.title")}<i>${_t("conninfo.subtitle")}</i></h1>
+                <h2>${_t("conninfo.total")}<i>${_t("conninfo.totalValue", { out: "0B", in: "0B" })}</i></h2>
                 <canvas id="mod_conninfo_canvas_top"></canvas>
                 <canvas id="mod_conninfo_canvas_bottom"></canvas>
-                <h3>OFFLINE</h3>
+                <h3>${_t("net.offline")}</h3>
             </div>
         </div>`;
 
@@ -84,8 +84,8 @@ class Conninfo {
                 this.series[0].append(time, data[0].tx_sec/125000);
                 this.series[1].append(time, -data[0].rx_sec/125000);
 
-                this.total.innerText = `${this._pb(data[0].tx_bytes)} OUT, ${this._pb(data[0].rx_bytes)} IN`.toUpperCase();
-                this.current.innerText = "UP " + parseFloat(data[0].tx_sec/125000).toFixed(2) + " DOWN " + parseFloat(data[0].rx_sec/125000).toFixed(2);
+                this.total.innerText = _t("conninfo.totalValue", { out: this._pb(data[0].tx_bytes).toUpperCase(), in: this._pb(data[0].rx_bytes).toUpperCase() });
+                this.current.innerText = _t("conninfo.rate", { up: parseFloat(data[0].tx_sec/125000).toFixed(2), down: parseFloat(data[0].rx_sec/125000).toFixed(2) });
             });
         }
     }

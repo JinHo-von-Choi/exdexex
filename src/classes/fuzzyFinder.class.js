@@ -8,8 +8,8 @@ class FuzzyFinder {
         
         this.disp = new Modal({
             type: "custom",
-            title: "Fuzzy cwd file search",
-            html: `<input type="search" id="fuzzyFinder" placeholder="Search file in cwd..." />
+            title: _t("fuzzy.title"),
+            html: `<input type="search" id="fuzzyFinder" placeholder="${_t("fuzzy.placeholder")}" />
                 <ul id="fuzzyFinder-results">
                     <li class="fuzzyFinderMatchSelected"></li>
                     <li></li>
@@ -18,7 +18,7 @@ class FuzzyFinder {
                     <li></li>
                 </ul>`,
             buttons: [
-                {label: "Select", action: "window.activeFuzzyFinder.submit()"}
+                {label: _t("fuzzy.select"), action: "window.activeFuzzyFinder.submit()"}
             ]
         }, () => {
             delete window.activeFuzzyFinder;
@@ -103,7 +103,7 @@ class FuzzyFinder {
         if (results.length === 0) {
             let li = document.createElement("li");
             li.className = "fuzzyFinderMatchSelected";
-            li.textContent = "No results";
+            li.textContent = _t("fuzzy.noResults");
             this.results.appendChild(li);
         }
         results.forEach((file, i) => {

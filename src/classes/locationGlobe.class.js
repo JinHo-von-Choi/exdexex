@@ -12,10 +12,10 @@ class LocationGlobe {
         this.parent = document.getElementById(parentId);
         this.parent.innerHTML += `<div id="mod_globe">
             <div id="mod_globe_innercontainer">
-                <h1>WORLD VIEW<i>GLOBAL NETWORK MAP</i></h1>
-                <h2>ENDPOINT LAT/LON<i class="mod_globe_headerInfo">0.0000, 0.0000</i></h2>
+                <h1>${_t("globe.title")}<i>${_t("globe.subtitle")}</i></h1>
+                <h2>${_t("globe.endpoint")}<i class="mod_globe_headerInfo">0.0000, 0.0000</i></h2>
                 <div id="mod_globe_canvas_placeholder"></div>
-                <h3>OFFLINE</h3>
+                <h3>${_t("net.offline")}</h3>
             </div>
         </div>`;
 
@@ -172,7 +172,7 @@ class LocationGlobe {
     updateLoc() {
         if (window.mods.netstat.offline) {
             document.querySelector("div#mod_globe").setAttribute("class", "offline");
-            document.querySelector("i.mod_globe_headerInfo").innerText = "(OFFLINE)";
+            document.querySelector("i.mod_globe_headerInfo").innerText = `(${_t("net.offline")})`;
 
             this.removePins();
             this.removeMarkers();
@@ -185,7 +185,7 @@ class LocationGlobe {
             this.updateConOnlineConnection().then(() => {
                 document.querySelector("div#mod_globe").setAttribute("class", "");
             }).catch(() => {
-                document.querySelector("i.mod_globe_headerInfo").innerText = "UNKNOWN";
+                document.querySelector("i.mod_globe_headerInfo").innerText = _t("globe.unknown");
             })
         }
     }

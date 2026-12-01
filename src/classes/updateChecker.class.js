@@ -55,8 +55,11 @@ class UpdateChecker {
                             this.releaseUrl = /^https:\/\/github\.com\//.test(String(release.html_url)) ? String(release.html_url) : "https://github.com/JinHo-von-Choi/exdexex/releases";
                             new Modal({
                                 type: "info",
-                                title: "New version available",
-                                message: `exDEXex <strong>${window._escapeHtml(String(release.tag_name))}</strong> is now available.<br/>Head over to <a href="#" onclick="require('electron').shell.openExternal(window.updateCheck.releaseUrl)">github.com</a> to download the latest version.`
+                                title: _t("update.title"),
+                                message: _t("update.message", {
+                                    version: `<strong>${window._escapeHtml(String(release.tag_name))}</strong>`,
+                                    link: `<a href="#" onclick="require('electron').shell.openExternal(window.updateCheck.releaseUrl)">github.com</a>`
+                                })
                             });
                             electron.ipcRenderer.send("log", "info", `UpdateChecker: New version ${release.tag_name} available.`);
                         }

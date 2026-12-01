@@ -4,6 +4,8 @@
 
 const QUERY_TIMEOUT_MS = 200;
 const NO_QUERY_TERMS = /^(linux|vt\d+|cons25|dumb)$/;
+// Text consoles whose fonts have only Latin characters
+const CONSOLE_TERMS = /^(linux|vt\d+|cons25)$/;
 
 function localeIsUtf8(env) {
     const loc = env.LC_ALL || env.LC_CTYPE || env.LANG || "";
@@ -16,10 +18,10 @@ function fromEnv(env, config) {
     let colorTier = 1;
     if (/256|direct|truecolor/.test(term) || env.COLORTERM) colorTier = 2;
     if (/^(truecolor|24bit)$/i.test(env.COLORTERM || "") || /direct|truecolor/.test(term)) colorTier = 3;
-    if (/^(linux|vt\d+|cons25)$/.test(term)) colorTier = 1;
+    if (CONSOLE_TERMS.test(term)) colorTier = 1;
 
     let glyphs = config.glyphs;
-    if (glyphs === "auto") glyphs = localeIsUtf8(env) && !/^(linux|vt\d+|cons25)$/.test(term) ? "braille" : "ascii";
+    if (glyphs === "auto") glyphs = localeIsUtf8(env) && !CONSOLE_TERMS.test(term) ? "braille" : "ascii";
 
     return {
         colorTier,
@@ -88,4 +90,4 @@ function detect({ env, config, write, onReply }) {
     });
 }
 
-module.exports = { detect, fromEnv, QUERY_TIMEOUT_MS };
+module.exports = { detect, fromEnv, localeIsUtf8, CONSOLE_TERMS, QUERY_TIMEOUT_MS };

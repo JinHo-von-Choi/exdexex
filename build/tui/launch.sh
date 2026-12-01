@@ -21,6 +21,19 @@ conf="${XDG_CONFIG_HOME:-$HOME/.config}"
 case "$conf" in /*) ;; *) conf="$HOME/.config" ;; esac
 conf="$conf/exDEXex"
 
+# Prints the English or the Korean message to stderr, following the "language" setting in
+# tui.json, or the locale when it is "auto". Korean needs a UTF-8 locale and no text console.
+say() {
+    locale="${LC_ALL:-${LC_MESSAGES:-$LANG}}"
+    lang=$(sed -n 's/.*"language"[[:space:]]*:[[:space:]]*"\([a-z]*\)".*/\1/p' "$conf/tui.json" 2>/dev/null | head -n 1)
+    case "$lang" in ""|auto) lang="$locale" ;; esac
+    case "$lang:$locale:$TERM" in
+        ko*:*[Uu][Tt][Ff]-8*:*|ko*:*[Uu][Tt][Ff]8*:*)
+            case "$TERM" in linux|vt[0-9]*|cons25) echo "$1" >&2 ;; *) echo "$2" >&2 ;; esac ;;
+        *) echo "$1" >&2 ;;
+    esac
+}
+
 # Who decides, in order: administrator block, user off, user on, server-wide on (not root)
 [ -e /etc/exdexex/tui-disabled ] && exit 0
 if [ -e "$conf/tui-autostart-off" ]; then exit 0
@@ -37,7 +50,8 @@ if [ -f "$failures" ]; then
     if [ "$(head -n 1 "$failures")" != "$stamp" ]; then
         rm -f "$failures"
     elif [ "$(tail -n +2 "$failures" | awk -v t=$((now - 600)) '$1 > t' | wc -l)" -ge 3 ]; then
-        echo "exdexex-tui failed to start 3 times; autostart is paused. Run 'exdexex-tui --reset' to try again." >&2
+        say "exdexex-tui failed to start 3 times; autostart is paused. Run 'exdexex-tui --reset' to try again." \
+            "exdexex-tui가 3번 시작하지 못해 자동 시작을 멈췄습니다. 다시 시도하려면 'exdexex-tui --reset'을 실행하세요."
         exit 0
     fi
 fi
@@ -67,7 +81,8 @@ case $status in
         mkdir -p "$conf" 2>/dev/null
         if [ ! -f "$failures" ]; then echo "$stamp" > "$failures" 2>/dev/null; fi
         echo "$now" >> "$failures" 2>/dev/null
-        echo "exdexex-tui stopped unexpectedly (status $status); continuing with the normal shell." >&2
+        say "exdexex-tui stopped unexpectedly (status $status); continuing with the normal shell." \
+            "exdexex-tui가 예기치 않게 종료되어(상태 $status) 일반 셸로 계속합니다."
         exit 0
         ;;
 esac

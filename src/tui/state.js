@@ -35,6 +35,7 @@ function writeJSONAtomic(file, data) {
 
 const DEFAULT_CONFIG = {
     menuKey: "F12",          // F9-F12
+    language: "auto",        // auto (from LC_ALL, LC_MESSAGES or LANG) | en | ko
     glyphs: "auto",          // auto | braille | blocks | ascii
     intro: true,
     osc52: false,            // let programs set the client's clipboard (write only)

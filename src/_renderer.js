@@ -90,6 +90,14 @@ window.settings = require(settingsFile);
 window.shortcuts = require(shortcutsFile);
 window.lastWindowState = require(lastWindowStateFile);
 
+// Interface language: the "language" setting, or the system language when it is "auto"
+const i18n = require(path.join(__dirname, "i18n"));
+window._t = i18n.translator(i18n.pickLanguage(window.settings.language, remote.app.getLocale()));
+const _t = window._t;
+document.documentElement.lang = _t.language;
+// Text shown by CSS rules
+document.documentElement.style.setProperty("--text_dotfiles_hidden", JSON.stringify(_t("fs.dotfilesHidden") + " - "));
+
 // Load CLI parameters
 const args = ipc.invoke("get-cli-args").then(args => {
     console.log(args);
@@ -125,6 +133,29 @@ ipc.once("getKbOverride", (e, layout) => {
 });
 ipc.send("getKbOverride");
 
+// Fallback fonts for Korean text. They only cover Hangul, so Latin text keeps the theme fonts.
+const HANGUL_FONTS = { main: "exDEXex Hangul Sans Medium", light: "exDEXex Hangul Sans Light", mono: "exDEXex Hangul Mono" };
+function loadHangulFonts() {
+    if (loadHangulFonts.done) return;
+    loadHangulFonts.done = true;
+    const range = "U+1100-11FF, U+3000-303F, U+3130-318F, U+A960-A97F, U+AC00-D7A3, U+D7B0-D7FF, U+FF01-FF60";
+    const files = { main: "hangul_sans_medium", light: "hangul_sans_light", mono: "d2coding" };
+    // Hangul fills more of the em box than the theme's Latin fonts, so the interface fonts are
+    // scaled down to the same visual size, with line heights that match the Latin font (ascent
+    // 0.76em, descent 0.24em, before scaling). The terminal keeps full size for its double-width cells.
+    const descriptors = {
+        main: { sizeAdjust: "82%", ascentOverride: "93%", descentOverride: "29%" },
+        light: { sizeAdjust: "82%", ascentOverride: "93%", descentOverride: "29%" },
+        mono: {}
+    };
+    Object.keys(files).forEach(kind => {
+        const url = path.join(__dirname, "assets", "fonts_hangul", files[kind] + ".woff2").replace(/\\/g, "/");
+        document.fonts.add(new FontFace(HANGUL_FONTS[kind], `url("${url}")`, Object.assign({ unicodeRange: range }, descriptors[kind])));
+        // The terminal draws on a canvas, which does not start font downloads by itself
+        document.fonts.load(`12px "${HANGUL_FONTS[kind]}"`, "\uAC00");
+    });
+}
+
 // Load UI theme
 window._loadTheme = theme => {
 
@@ -143,12 +174,13 @@ window._loadTheme = theme => {
     document.fonts.load("12px " + theme.cssvars.font_main_light);
     document.fonts.add(termFont);
     document.fonts.load("12px " + theme.terminal.fontFamily);
+    loadHangulFonts();
 
     document.querySelector("head").innerHTML += `<style class="theming">
     :root {
-        --font_main: "${window._purifyCSS(theme.cssvars.font_main)}";
-        --font_main_light: "${window._purifyCSS(theme.cssvars.font_main_light)}";
-        --font_mono: "${window._purifyCSS(theme.terminal.fontFamily)}";
+        --font_main: "${window._purifyCSS(theme.cssvars.font_main)}", "${HANGUL_FONTS.main}";
+        --font_main_light: "${window._purifyCSS(theme.cssvars.font_main_light)}", "${HANGUL_FONTS.light}";
+        --font_mono: "${window._purifyCSS(theme.terminal.fontFamily)}", "${HANGUL_FONTS.mono}";
         --color_r: ${window._purifyCSS(theme.colors.r)};
         --color_g: ${window._purifyCSS(theme.colors.g)};
         --color_b: ${window._purifyCSS(theme.colors.b)};
@@ -439,14 +471,14 @@ async function getDisplayName() {
 // Create the UI's html structure and initialize the terminal client and the keyboard
 async function initUI() {
     document.body.innerHTML += `<section class="mod_column" id="mod_column_left">
-        <h3 class="title"><p>PANEL</p><p>SYSTEM</p></h3>
+        <h3 class="title"><p>${_t("panel.title")}</p><p>${_t("panel.system")}</p></h3>
     </section>
     <section id="main_shell" style="height:0%;width:0%;opacity:0;margin-bottom:30vh;" augmented-ui="bl-clip tr-clip border inlay exe">
-        <h3 class="title" style="opacity:0;"><p>TERMINAL</p><p>MAIN SHELL</p></h3>
+        <h3 class="title" style="opacity:0;"><p>${_t("terminal.title")}</p><p>${_t("terminal.mainShell")}</p></h3>
         <h1 id="main_shell_greeting"></h1>
     </section>
     <section class="mod_column" id="mod_column_right">
-        <h3 class="title"><p>PANEL</p><p>NETWORK</p></h3>
+        <h3 class="title"><p>${_t("panel.title")}</p><p>${_t("panel.network")}</p></h3>
     </section>`;
 
     await _delay(10);
@@ -482,9 +514,9 @@ async function initUI() {
 
     getDisplayName().then(user => {
         if (user) {
-            greeter.innerHTML += `Welcome back, <em>${window._escapeHtml(String(user))}</em>`;
+            greeter.innerHTML += _t("greeting.user", { user: `<em>${window._escapeHtml(String(user))}</em>` });
         } else {
-            greeter.innerHTML += "Welcome back";
+            greeter.textContent += _t("greeting.anonymous");
         }
     });
 
@@ -555,11 +587,11 @@ async function initUI() {
     let shellContainer = document.getElementById("main_shell");
     shellContainer.innerHTML += `
         <ul id="main_shell_tabs">
-            <li id="shell_tab0" onclick="window.focusShellTab(0);" class="active"><p>MAIN SHELL</p></li>
-            <li id="shell_tab1" onclick="window.focusShellTab(1);"><p>EMPTY</p></li>
-            <li id="shell_tab2" onclick="window.focusShellTab(2);"><p>EMPTY</p></li>
-            <li id="shell_tab3" onclick="window.focusShellTab(3);"><p>EMPTY</p></li>
-            <li id="shell_tab4" onclick="window.focusShellTab(4);"><p>EMPTY</p></li>
+            <li id="shell_tab0" onclick="window.focusShellTab(0);" class="active"><p>${_t("terminal.mainShell")}</p></li>
+            <li id="shell_tab1" onclick="window.focusShellTab(1);"><p>${_t("terminal.emptyTab")}</p></li>
+            <li id="shell_tab2" onclick="window.focusShellTab(2);"><p>${_t("terminal.emptyTab")}</p></li>
+            <li id="shell_tab3" onclick="window.focusShellTab(3);"><p>${_t("terminal.emptyTab")}</p></li>
+            <li id="shell_tab4" onclick="window.focusShellTab(4);"><p>${_t("terminal.emptyTab")}</p></li>
         </ul>
         <div id="main_shell_innercontainer">
             <pre id="terminal0" class="active"></pre>
@@ -577,7 +609,7 @@ async function initUI() {
     };
     window.currentTerm = 0;
     window.term[0].onprocesschange = p => {
-        document.getElementById("shell_tab0").querySelector("p").textContent = `MAIN - ${p}`;
+        document.getElementById("shell_tab0").querySelector("p").textContent = `${_t("terminal.mainTab")} - ${p}`;
     };
     // Prevent losing hardware keyboard focus on the terminal when using touch keyboard
     window.onmouseup = e => {
@@ -649,10 +681,10 @@ window.focusShellTab = number => {
     } else if (number > 0 && number <= 4 && window.term[number] !== null && typeof window.term[number] !== "object") {
         window.term[number] = null;
 
-        document.getElementById("shell_tab" + number).innerHTML = "<p>LOADING...</p>";
+        document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.loadingTab")}</p>`;
         ipc.invoke("ttyspawn", number).then(r => {
             if (r.startsWith("ERROR")) {
-                document.getElementById("shell_tab" + number).innerHTML = "<p>ERROR</p>";
+                document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.errorTab")}</p>`;
                 delete window.term[number];
             } else if (r.startsWith("SUCCESS")) {
                 window.attachShellTab(number, Number(r.substr(9)));
@@ -674,7 +706,7 @@ window.attachShellTab = (number, port) => {
 
     window.term[number].onclose = e => {
         delete window.term[number].onprocesschange;
-        document.getElementById("shell_tab" + number).innerHTML = "<p>EMPTY</p>";
+        document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.emptyTab")}</p>`;
         document.getElementById("terminal" + number).innerHTML = "";
         window.term[number].term.dispose();
         delete window.term[number];
@@ -718,6 +750,10 @@ window.openSettings = async () => {
     for (let i = 0; i < remote.screen.getAllDisplays().length; i++) {
         if (i !== window.settings.monitor) monitors += `<option>${i}</option>`;
     }
+    const currentLanguage = window.settings.language || "auto";
+    let languages = ["auto", ...i18n.LANGUAGES].map(code =>
+        `<option value="${code}"${code === currentLanguage ? " selected" : ""}>${window._escapeHtml(_t("language." + code))}</option>`
+    ).join("");
     let nets = await window.si.networkInterfaces();
     nets.forEach(net => {
         if (net.iface !== window.mods.netstat.iface) ifaces += `<option>${net.iface}</option>`;
@@ -728,41 +764,41 @@ window.openSettings = async () => {
 
     new Modal({
         type: "custom",
-        title: `Settings <i>(v${remote.app.getVersion()})</i>`,
+        title: `${_t("settings.title")} <i>(v${remote.app.getVersion()})</i>`,
         html: `<table id="settingsEditor">
                     <tr>
-                        <th>Key</th>
-                        <th>Description</th>
-                        <th>Value</th>
+                        <th>${_t("settings.headerKey")}</th>
+                        <th>${_t("settings.headerDescription")}</th>
+                        <th>${_t("settings.headerValue")}</th>
                     </tr>
                     <tr>
                         <td>shell</td>
-                        <td>The program to run as a terminal emulator</td>
+                        <td>${_t("settings.shell")}</td>
                         <td><input type="text" id="settingsEditor-shell" value="${window._escapeHtml(String(window.settings.shell))}"></td>
                     </tr>
                     <tr>
                         <td>shellArgs</td>
-                        <td>Arguments to pass to the shell</td>
+                        <td>${_t("settings.shellArgs")}</td>
                         <td><input type="text" id="settingsEditor-shellArgs" value="${window._escapeHtml(String(window.settings.shellArgs || ''))}"></td>
                     </tr>
                     <tr>
                         <td>cwd</td>
-                        <td>Working Directory to start in</td>
+                        <td>${_t("settings.cwd")}</td>
                         <td><input type="text" id="settingsEditor-cwd" value="${window._escapeHtml(String(window.settings.cwd))}"></td>
                     </tr>
                     <tr>
                         <td>env</td>
-                        <td>Custom shell environment override</td>
+                        <td>${_t("settings.env")}</td>
                         <td><input type="text" id="settingsEditor-env" value="${(window.settings.env && typeof window.settings.env === "object") ? window._escapeHtml(JSON.stringify(window.settings.env)) : ""}" placeholder='{"NAME": "value"}'></td>
                     </tr>
                     <tr>
                         <td>username</td>
-                        <td>Custom username to display at boot</td>
+                        <td>${_t("settings.username")}</td>
                         <td><input type="text" id="settingsEditor-username" value="${window._escapeHtml(String(window.settings.username))}"></td>
                     </tr>
                     <tr>
                         <td>keyboard</td>
-                        <td>On-screen keyboard layout code</td>
+                        <td>${_t("settings.keyboard")}</td>
                         <td><select id="settingsEditor-keyboard">
                             <option>${window.settings.keyboard}</option>
                             ${keyboards}
@@ -770,20 +806,27 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>theme</td>
-                        <td>Name of the theme to load</td>
+                        <td>${_t("settings.theme")}</td>
                         <td><select id="settingsEditor-theme">
                             <option>${window.settings.theme}</option>
                             ${themes}
                         </select></td>
                     </tr>
                     <tr>
+                        <td>language</td>
+                        <td>${_t("settings.language")}</td>
+                        <td><select id="settingsEditor-language">
+                            ${languages}
+                        </select></td>
+                    </tr>
+                    <tr>
                         <td>termFontSize</td>
-                        <td>Size of the terminal text in pixels</td>
+                        <td>${_t("settings.termFontSize")}</td>
                         <td><input type="number" id="settingsEditor-termFontSize" value="${window.settings.termFontSize}"></td>
                     </tr>
                     <tr>
                         <td>audio</td>
-                        <td>Activate audio sound effects</td>
+                        <td>${_t("settings.audio")}</td>
                         <td><select id="settingsEditor-audio">
                             <option>${window.settings.audio}</option>
                             <option>${!window.settings.audio}</option>
@@ -791,12 +834,12 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>audioVolume</td>
-                        <td>Set default volume for sound effects (0.0 - 1.0)</td>
+                        <td>${_t("settings.audioVolume")}</td>
                         <td><input type="number" id="settingsEditor-audioVolume" value="${window.settings.audioVolume || '1.0'}"></td>
                     </tr>
                     <tr>
                         <td>disableFeedbackAudio</td>
-                        <td>Disable recurring feedback sound FX (input/output, mostly)</td>
+                        <td>${_t("settings.disableFeedbackAudio")}</td>
                         <td><select id="settingsEditor-disableFeedbackAudio">
                             <option>${window.settings.disableFeedbackAudio}</option>
                             <option>${!window.settings.disableFeedbackAudio}</option>
@@ -804,24 +847,24 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>port</td>
-                        <td>Local port to use for UI-shell connection</td>
+                        <td>${_t("settings.port")}</td>
                         <td><input type="number" id="settingsEditor-port" value="${window.settings.port}"></td>
                     </tr>
                     <tr>
                         <td>pingAddr</td>
-                        <td>IPv4 address to test Internet connectivity</td>
+                        <td>${_t("settings.pingAddr")}</td>
                         <td><input type="text" id="settingsEditor-pingAddr" value="${window._escapeHtml(String(window.settings.pingAddr || "1.1.1.1"))}"></td>
                     </tr>
                     <tr>
                         <td>clockHours</td>
-                        <td>Clock format (12/24 hours)</td>
+                        <td>${_t("settings.clockHours")}</td>
                         <td><select id="settingsEditor-clockHours">
                             <option>${(window.settings.clockHours === 12) ? "12" : "24"}</option>
                             <option>${(window.settings.clockHours === 12) ? "24" : "12"}</option>
                         </select></td>
                     <tr>
                         <td>monitor</td>
-                        <td>Which monitor to spawn the UI in (defaults to primary display)</td>
+                        <td>${_t("settings.monitor")}</td>
                         <td><select id="settingsEditor-monitor">
                             ${(typeof window.settings.monitor !== "undefined") ? "<option>" + window.settings.monitor + "</option>" : ""}
                             ${monitors}
@@ -829,7 +872,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>nointro</td>
-                        <td>Skip the intro boot log and logo${(window.settings.nointroOverride) ? " (Currently overridden by CLI flag)" : ""}</td>
+                        <td>${_t("settings.nointro")}${(window.settings.nointroOverride) ? " " + _t("settings.cliOverride") : ""}</td>
                         <td><select id="settingsEditor-nointro">
                             <option>${window.settings.nointro}</option>
                             <option>${!window.settings.nointro}</option>
@@ -837,7 +880,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>nocursor</td>
-                        <td>Hide the mouse cursor${(window.settings.nocursorOverride) ? " (Currently overridden by CLI flag)" : ""}</td>
+                        <td>${_t("settings.nocursor")}${(window.settings.nocursorOverride) ? " " + _t("settings.cliOverride") : ""}</td>
                         <td><select id="settingsEditor-nocursor">
                             <option>${window.settings.nocursor}</option>
                             <option>${!window.settings.nocursor}</option>
@@ -845,7 +888,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>iface</td>
-                        <td>Override the interface used for network monitoring</td>
+                        <td>${_t("settings.iface")}</td>
                         <td><select id="settingsEditor-iface">
                             <option>${window.mods.netstat.iface}</option>
                             ${ifaces}
@@ -853,7 +896,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>allowWindowed</td>
-                        <td>Allow using F11 key to set the UI in windowed mode</td>
+                        <td>${_t("settings.allowWindowed")}</td>
                         <td><select id="settingsEditor-allowWindowed">
                             <option>${window.settings.allowWindowed}</option>
                             <option>${!window.settings.allowWindowed}</option>
@@ -861,7 +904,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>keepGeometry</td>
-                        <td>Try to keep a 16:9 aspect ratio in windowed mode</td>
+                        <td>${_t("settings.keepGeometry")}</td>
                         <td><select id="settingsEditor-keepGeometry">
                             <option>${(window.settings.keepGeometry === false) ? 'false' : 'true'}</option>
                             <option>${(window.settings.keepGeometry === false) ? 'true' : 'false'}</option>
@@ -869,7 +912,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>excludeThreadsFromToplist</td>
-                        <td>Display threads in the top processes list</td>
+                        <td>${_t("settings.excludeThreadsFromToplist")}</td>
                         <td><select id="settingsEditor-excludeThreadsFromToplist">
                             <option>${window.settings.excludeThreadsFromToplist}</option>
                             <option>${!window.settings.excludeThreadsFromToplist}</option>
@@ -877,7 +920,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>hideDotfiles</td>
-                        <td>Hide files and directories starting with a dot in file display</td>
+                        <td>${_t("settings.hideDotfiles")}</td>
                         <td><select id="settingsEditor-hideDotfiles">
                             <option>${window.settings.hideDotfiles}</option>
                             <option>${!window.settings.hideDotfiles}</option>
@@ -885,7 +928,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>fsListView</td>
-                        <td>Show files in a more detailed list instead of an icon grid</td>
+                        <td>${_t("settings.fsListView")}</td>
                         <td><select id="settingsEditor-fsListView">
                             <option>${window.settings.fsListView}</option>
                             <option>${!window.settings.fsListView}</option>
@@ -893,7 +936,7 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>experimentalGlobeFeatures</td>
-                        <td>Toggle experimental features for the network globe</td>
+                        <td>${_t("settings.experimentalGlobeFeatures")}</td>
                         <td><select id="settingsEditor-experimentalGlobeFeatures">
                             <option>${window.settings.experimentalGlobeFeatures}</option>
                             <option>${!window.settings.experimentalGlobeFeatures}</option>
@@ -901,20 +944,20 @@ window.openSettings = async () => {
                     </tr>
                     <tr>
                         <td>experimentalFeatures</td>
-                        <td>Toggle Chrome's experimental web features (DANGEROUS)</td>
+                        <td>${_t("settings.experimentalFeatures")}</td>
                         <td><select id="settingsEditor-experimentalFeatures">
                             <option>${window.settings.experimentalFeatures}</option>
                             <option>${!window.settings.experimentalFeatures}</option>
                         </select></td>
                     </tr>
                 </table>
-                <h6 id="settingsEditorStatus">Loaded values from memory</h6>
+                <h6 id="settingsEditorStatus">${_t("settings.statusLoaded")}</h6>
                 <br>`,
         buttons: [
-            { label: "Open in External Editor", action: `electron.shell.openPath('${settingsFile}');electronWin.minimize();` },
-            { label: "Save to Disk", action: "window.writeSettingsFile()" },
-            { label: "Reload UI", action: "window.location.reload(true);" },
-            { label: "Restart exDEXex", action: "remote.app.relaunch();remote.app.quit();" }
+            { label: _t("settings.openExternal"), action: `electron.shell.openPath('${settingsFile}');electronWin.minimize();` },
+            { label: _t("button.saveToDisk"), action: "window.writeSettingsFile()" },
+            { label: _t("button.reloadUi"), action: "window.location.reload(true);" },
+            { label: _t("button.restart"), action: "remote.app.relaunch();remote.app.quit();" }
         ]
     }, () => {
         // Link the keyboard back to the terminal
@@ -927,7 +970,7 @@ window.openSettings = async () => {
 
 window.writeFile = (path) => {
     fs.writeFile(path, document.getElementById("fileEdit").value, "utf-8", () => {
-        document.getElementById("fedit-status").innerHTML = "<i>File saved.</i>";
+        document.getElementById("fedit-status").innerHTML = `<i>${_t("editor.saved")}</i>`;
     });
 };
 
@@ -940,7 +983,7 @@ window.writeSettingsFile = () => {
             env = JSON.parse(envText);
             if (env === null || typeof env !== "object" || Array.isArray(env)) throw new Error("not an object");
         } catch(e) {
-            document.getElementById("settingsEditorStatus").innerText = 'Not saved: env must be a JSON object, for example {"EDITOR": "vim"}';
+            document.getElementById("settingsEditorStatus").innerText = _t("settings.envInvalid");
             return;
         }
     }
@@ -954,6 +997,7 @@ window.writeSettingsFile = () => {
         username: document.getElementById("settingsEditor-username").value,
         keyboard: document.getElementById("settingsEditor-keyboard").value,
         theme: document.getElementById("settingsEditor-theme").value,
+        language: document.getElementById("settingsEditor-language").value,
         termFontSize: Number(document.getElementById("settingsEditor-termFontSize").value),
         audio: (document.getElementById("settingsEditor-audio").value === "true"),
         audioVolume: Number(document.getElementById("settingsEditor-audioVolume").value),
@@ -982,7 +1026,7 @@ window.writeSettingsFile = () => {
     });
 
     fs.writeFileSync(settingsFile, JSON.stringify(window.settings, "", 4));
-    document.getElementById("settingsEditorStatus").innerText = "New values written to settings.json file at " + new Date().toTimeString();
+    document.getElementById("settingsEditorStatus").innerText = _t("settings.statusSaved", { time: new Date().toLocaleTimeString(_t.locale) });
 };
 
 window.toggleFullScreen = () => {
@@ -999,42 +1043,27 @@ window.toggleFullScreen = () => {
 window.openShortcutsHelp = () => {
     if (document.getElementById("settingsEditor")) return;
 
-    const shortcutsDefinition = {
-        "COPY": "Copy selected buffer from the terminal.",
-        "PASTE": "Paste system clipboard to the terminal.",
-        "NEXT_TAB": "Switch to the next opened terminal tab (left to right order).",
-        "PREVIOUS_TAB": "Switch to the previous opened terminal tab (right to left order).",
-        "TAB_X": "Switch to terminal tab <strong>X</strong>, or create it if it hasn't been opened yet.",
-        "SETTINGS": "Open the settings editor.",
-        "SHORTCUTS": "List and edit available keyboard shortcuts.",
-        "FUZZY_SEARCH": "Search for entries in the current working directory.",
-        "FS_LIST_VIEW": "Toggle between list and grid view in the file browser.",
-        "FS_DOTFILES": "Toggle hidden files and directories in the file browser.",
-        "KB_PASSMODE": "Toggle the on-screen keyboard's \"Password Mode\", which allows you to safely<br>type sensitive information even if your screen might be recorded (disable visual input feedback).",
-        "DEV_DEBUG": "Open Chromium Dev Tools, for debugging purposes.",
-        "DEV_RELOAD": "Trigger front-end hot reload."
-    };
 
     let appList = "";
     window.shortcuts.filter(e => e.type === "app").forEach(cut => {
         let action = (cut.action.startsWith("TAB_")) ? "TAB_X" : cut.action;
 
         appList += `<tr>
-                        <td>${(cut.enabled) ? 'YES' : 'NO'}</td>
+                        <td>${(cut.enabled) ? _t("shortcuts.yes") : _t("shortcuts.no")}</td>
                         <td><input disabled type="text" maxlength=25 value="${cut.trigger}"></td>
-                        <td>${shortcutsDefinition[action]}</td>
+                        <td>${_t.has("shortcuts.action." + action) ? _t("shortcuts.action." + action) : window._escapeHtml(action)}</td>
                     </tr>`;
     });
 
     let customList = "";
     window.shortcuts.filter(e => e.type === "shell").forEach(cut => {
         customList += `<tr>
-                            <td>${(cut.enabled) ? 'YES' : 'NO'}</td>
+                            <td>${(cut.enabled) ? _t("shortcuts.yes") : _t("shortcuts.no")}</td>
                             <td><input disabled type="text" maxlength=25 value="${cut.trigger}"></td>
                             <td>
-                                <input disabled type="text" placeholder="Run terminal command..." value="${cut.action}">
+                                <input disabled type="text" placeholder="${_t("shortcuts.commandPlaceholder")}" value="${cut.action}">
                                 <input disabled type="checkbox" name="shortcutsHelpNew_Enter" ${(cut.linebreak) ? 'checked' : ''}>
-                                <label for="shortcutsHelpNew_Enter">Enter</label>
+                                <label for="shortcutsHelpNew_Enter">${_t("shortcuts.enter")}</label>
                             </td>
                         </tr>`;
     });
@@ -1042,35 +1071,35 @@ window.openShortcutsHelp = () => {
     window.keyboard.detach();
     new Modal({
         type: "custom",
-        title: `Available Keyboard Shortcuts <i>(v${remote.app.getVersion()})</i>`,
-        html: `<h5>Using either the on-screen or a physical keyboard, you can use the following shortcuts:</h5>
+        title: `${_t("shortcuts.title")} <i>(v${remote.app.getVersion()})</i>`,
+        html: `<h5>${_t("shortcuts.intro")}</h5>
                 <details open id="shortcutsHelpAccordeon1">
-                    <summary>Emulator shortcuts</summary>
+                    <summary>${_t("shortcuts.appSection")}</summary>
                     <table class="shortcutsHelp">
                         <tr>
-                            <th>Enabled</th>
-                            <th>Trigger</th>
-                            <th>Action</th>
+                            <th>${_t("shortcuts.headerEnabled")}</th>
+                            <th>${_t("shortcuts.headerTrigger")}</th>
+                            <th>${_t("shortcuts.headerAction")}</th>
                         </tr>
                         ${appList}
                     </table>
                 </details>
                 <br>
                 <details id="shortcutsHelpAccordeon2">
-                    <summary>Custom command shortcuts</summary>
+                    <summary>${_t("shortcuts.shellSection")}</summary>
                     <table class="shortcutsHelp">
                         <tr>
-                            <th>Enabled</th>
-                            <th>Trigger</th>
-                            <th>Command</th>
+                            <th>${_t("shortcuts.headerEnabled")}</th>
+                            <th>${_t("shortcuts.headerTrigger")}</th>
+                            <th>${_t("shortcuts.headerCommand")}</th>
                         <tr>
                        ${customList}
                     </table>
                 </details>
                 <br>`,
         buttons: [
-            { label: "Open Shortcuts File", action: `electron.shell.openPath('${shortcutsFile}');electronWin.minimize();` },
-            { label: "Reload UI", action: "window.location.reload(true);" },
+            { label: _t("shortcuts.openFile"), action: `electron.shell.openPath('${shortcutsFile}');electronWin.minimize();` },
+            { label: _t("button.reloadUi"), action: "window.location.reload(true);" },
         ]
     }, () => {
         window.keyboard.attach();

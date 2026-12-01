@@ -8,6 +8,8 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
+const text = require("./text.js");
+const { tr } = text;
 
 const EXIT_SHELL_ENDED = 42;
 const EXIT_TO_PLAIN_SHELL = 10;
@@ -115,7 +117,7 @@ class App {
     title() {
         const fg = this.shell ? this.shell.foregroundName() : "";
         const sep = this.caps.glyphs === "ascii" ? " - " : " ── ";
-        return `TERMINAL${sep}${this.userHost()}${fg ? sep + fg : ""}`;
+        return `${tr("tui.terminal")}${sep}${this.userHost()}${fg ? sep + fg : ""}`;
     }
 
     start() {
@@ -366,18 +368,18 @@ class App {
     menuItems() {
         const zoomed = this.zoomManual;
         return [
-            { label: zoomed ? "Show the panels again" : "Enlarge the shell (hide panels)", run: () => { this.zoomManual = !zoomed; this.relayout(); } },
-            { label: `Glyphs: ${this.caps.glyphs} (change)`, run: () => {
+            { label: zoomed ? tr("tui.menu.showPanels") : tr("tui.menu.zoom"), run: () => { this.zoomManual = !zoomed; this.relayout(); } },
+            { label: tr("tui.menu.glyphs", { glyphs: this.caps.glyphs }), run: () => {
                 const order = ["braille", "blocks", "ascii"];
                 this.caps.glyphs = order[(order.indexOf(this.caps.glyphs) + 1) % order.length];
                 this.screen.invalidate();
             }, keep: true },
-            { label: "Exit to the plain shell", run: () => {
+            { label: tr("tui.menu.exit"), run: () => {
                 if (this.shell.busy() && !this.menu.confirm) { this.menu.confirm = true; return "keep"; }
                 this.shell.kill("SIGHUP");
                 setTimeout(() => this.finish(EXIT_TO_PLAIN_SHELL), 1500);
             } },
-            { label: "Close this menu", run: () => {} }
+            { label: tr("tui.menu.close"), run: () => {} }
         ];
     }
 
@@ -407,19 +409,21 @@ class App {
 
     drawMenu(screen) {
         const { box } = require("./hud.js");
-        const { A } = require("./screen.js");
+        const { A, Screen } = require("./screen.js");
         const t = this.decorTheme;
         const items = this.menuItems();
-        const w = 46, h = items.length + 4 + (this.menu.confirm ? 2 : 0);
+        const confirm = tr("tui.menu.confirmExit");
+        const widest = Math.max(...items.map(it => Screen.textWidth(it.label) + 3), this.menu.confirm ? Screen.textWidth(confirm) : 0);
+        const w = Math.min(screen.cols, Math.max(46, widest + 4)), h = items.length + 4 + (this.menu.confirm ? 2 : 0);
         const r = { x: Math.floor((screen.cols - w) / 2), y: Math.floor((screen.rows - h) / 2), w, h };
         screen.fill(r.x, r.y, r.w, r.h, { fg: t.fg, bg: t.bg });
-        box(screen, r, "MENU", t.accent, t.bg, this.caps.glyphs, t.bright);
+        box(screen, r, tr("tui.menu.title"), t.accent, t.bg, this.caps.glyphs, t.bright);
         items.forEach((it, i) => {
             const sel = i === this.menu.index;
             screen.text(r.x + 2, r.y + 2 + i, `${i + 1}  ${it.label}`, sel ? { fg: t.bg, bg: t.accent, at: A.BOLD } : { fg: t.fg, bg: t.bg }, w - 4);
         });
         if (this.menu.confirm) {
-            screen.text(r.x + 2, r.y + 3 + items.length, "A program is running. Exit anyway? (y/N)", { fg: t.alert, bg: t.bg, at: A.BOLD }, w - 4);
+            screen.text(r.x + 2, r.y + 3 + items.length, confirm, { fg: t.alert, bg: t.bg, at: A.BOLD }, w - 4);
         }
     }
 
@@ -463,7 +467,7 @@ class App {
         if (L.left) hud.drawLeft(screen, L.left, d, t, glyphs, reveal.panels);
         if (L.right) hud.drawRight(screen, L.right, d, t, glyphs, globe, reveal.panels, L.mode === "two");
         if (L.summary !== undefined) hud.drawSummary(screen, L.summary, screen.cols, d, t);
-        if (L.hint !== undefined) hud.drawHint(screen, L.hint, screen.cols, `${this.config.menuKey} menu`, t);
+        if (L.hint !== undefined) hud.drawHint(screen, L.hint, screen.cols, tr("tui.hint", { key: this.config.menuKey }), t);
         if (this.menu) this.drawMenu(screen);
         this.flush(!this.menu && !this.intro);
     }
@@ -577,15 +581,16 @@ async function main() {
         process.stdout.write(VERSION + "\n");
         return 0;
     }
+    text.setup(process.env, require("./state.js").loadConfig());
     if (args.some(a => MANAGE_FLAGS.includes(a))) {
         return require("./manage.js").run(args, VERSION);
     }
     if (!process.stdin.isTTY || !process.stdout.isTTY) {
-        process.stderr.write("exdexex-tui needs an interactive terminal.\n");
+        process.stderr.write(tr("tui.error.noTty") + "\n");
         return 2;
     }
     if (process.env.EXDEXEX_TUI_ACTIVE) {
-        process.stderr.write("exdexex-tui is already running in this terminal.\n");
+        process.stderr.write(tr("tui.error.running") + "\n");
         return 2;
     }
     const app = new App(args);

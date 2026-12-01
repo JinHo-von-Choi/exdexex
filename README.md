@@ -1,3 +1,5 @@
+<p align="right"><strong>English</strong> | <a href="README.ko.md">한국어</a></p>
+
 exDEXex is a fullscreen, cross-platform terminal emulator and system monitor that looks and feels like a sci-fi computer interface. It is based on <a href="https://github.com/andreas-hartmann/xdex-ui">xDEX-UI</a>, an updated fork of the archived <a href="https://github.com/GitSquared/edex-ui">eDEX-UI</a> project. The name is pronounced "ex-dex-ex".
 
 ---
@@ -28,6 +30,7 @@ It might or might not be a joke taken too seriously.
 - Directory viewer that follows the CWD (current working directory) of the terminal.
 - Advanced customization using themes, on-screen keyboard layouts, CSS injections. See the [wiki](https://github.com/andreas-hartmann/xdex-ui/wiki) for more info.
 - Optional sound effects made by a talented sound designer for maximum hollywood hacking vibe.
+- Interface text in English and Korean.
 
 ## Screenshots
 ![Default screenshot](media/screenshot_default.png)
@@ -88,6 +91,8 @@ After launching exDEXex for the first time, default configuration files will be 
 `settings.json`: General settings.
 `shortcuts.json`: Keyboard shortcuts.
 
+The interface is available in English and Korean. `language` in `settings.json` (also in the settings editor) chooses it: `auto` (default) follows the system language, `en` and `ko` pick one.
+
 When reporting an issue, please test to see if it also occurs after deleting this directory to have it recreated with default settings (create a backup first).
 
 ## Terminal interface over SSH
@@ -97,6 +102,7 @@ The Linux `.deb` package also installs `exdexex-tui`: the same interface drawn w
 - `exdexex-tui` starts it in the current terminal. `exit` in its shell ends it.
 - `F12` opens the menu: enlarge the shell, change the glyphs (braille, blocks, ASCII), or go back to the plain shell.
 - Full-screen programs such as `vim`, `less` and `htop` get the whole terminal while they run.
+- The language follows the locale (`LC_ALL`, `LC_MESSAGES`, `LANG`) that the SSH client sends. To choose it yourself, set `"language": "ko"` or `"en"` in `~/.config/exDEXex/tui.json`. Korean needs a UTF-8 locale; on the Linux text console the interface stays in English.
 
 To start it automatically on interactive SSH logins (off by default):
 
@@ -161,3 +167,5 @@ Huge thanks to [Rob "Arscan" Scanlon](https://github.com/arscan) for making the 
 ## Licensing
 
 Licensed under the [GPLv3.0](https://github.com/JinHo-von-Choi/exdexex/blob/master/LICENSE).
+
+The bundled Hangul fonts, based on IBM Plex Sans KR and D2Coding, are licensed under the SIL Open Font License 1.1 (see `src/assets/fonts_hangul`).

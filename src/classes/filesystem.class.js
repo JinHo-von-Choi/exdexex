@@ -40,12 +40,12 @@ class FilesystemDisplay {
 
         const container = document.getElementById(opts.parentId);
         container.innerHTML = `
-            <h3 class="title"><p>FILESYSTEM</p><p id="fs_disp_title_dir"></p></h3>
+            <h3 class="title"><p>${_t("fs.title")}</p><p id="fs_disp_title_dir"></p></h3>
             <div id="fs_disp_container">
             </div>
             <div id="fs_space_bar">
-                <h1>EXIT DISPLAY</h1>
-                <h3>Calculating available space...</h3><progress value="100" max="100"></progress>
+                <h1>${_t("fs.exitDisplay")}</h1>
+                <h3>${_t("fs.calculating")}</h3><progress value="100" max="100"></progress>
             </div>`;
         this.filesContainer = document.getElementById("fs_disp_container");
         this.space_bar = {
@@ -88,8 +88,8 @@ class FilesystemDisplay {
         this.setFailedState = () => {
             this.failed = true;
             container.innerHTML = `
-            <h3 class="title"><p>FILESYSTEM</p><p id="fs_disp_title_dir">EXECUTION FAILED</p></h3>
-            <h2 id="fs_disp_error">CANNOT ACCESS CURRENT WORKING DIRECTORY</h2>`;
+            <h3 class="title"><p>${_t("fs.title")}</p><p id="fs_disp_title_dir">${_t("fs.failed")}</p></h3>
+            <h2 id="fs_disp_error">${_t("fs.cwdError")}</h2>`;
         };
 
         this.followTab = () => {
@@ -158,7 +158,7 @@ class FilesystemDisplay {
             this.filesContainer.setAttribute("class", "");
             this.filesContainer.innerHTML = "";
             if (this._noTracking) {
-                document.querySelector("section#filesystem > h3.title > p:first-of-type").innerText = "FILESYSTEM - TRACKING FAILED, RUNNING DETACHED FROM TTY";
+                document.querySelector("section#filesystem > h3.title > p:first-of-type").innerText = `${_t("fs.title")} - ${_t("fs.detached")}`;
             }
 
             if (process.platform === "win32" && dir.endsWith(":")) dir = dir+"\\";
@@ -248,13 +248,13 @@ class FilesystemDisplay {
             });
 
             this.cwd.splice(0, 0, {
-                name: "Show disks",
+                name: _t("fs.showDisks"),
                 type: "showDisks"
             });
 
             if (tcwd !== "/" && /^[A-Z]:\\$/i.test(tcwd) === false) {
                 this.cwd.splice(1, 0, {
-                    name: "Go up",
+                    name: _t("fs.goUp"),
                     type: "up"
                 });
             }
@@ -294,14 +294,14 @@ class FilesystemDisplay {
             if (this.failed === true) return false;
 
             if (isDiskView) {
-                document.getElementById("fs_disp_title_dir").innerText = "Showing available block devices";
+                document.getElementById("fs_disp_title_dir").innerText = _t("fs.diskView");
                 this.filesContainer.setAttribute("class", "disks");
             } else {
                 document.getElementById("fs_disp_title_dir").innerText = this.dirpath;
                 this.filesContainer.setAttribute("class", "");
             }
             if (this._noTracking) {
-                document.querySelector("section#filesystem > h3.title > p:first-of-type").innerText = "FILESYSTEM - TRACKING FAILED, RUNNING DETACHED FROM TTY";
+                document.querySelector("section#filesystem > h3.title > p:first-of-type").innerText = `${_t("fs.title")} - ${_t("fs.detached")}`;
             }
 
             // Click handlers are attached as functions instead of inline onclick strings, so file
@@ -310,8 +310,8 @@ class FilesystemDisplay {
                 if (text === null) {
                     new Modal({
                         type: "warning",
-                        title: "Cannot use this name in the terminal",
-                        message: "The name contains control characters, which could end or cancel the command line."
+                        title: _t("fs.badNameTitle"),
+                        message: _t("fs.badNameMessage")
                     });
                     return;
                 }
@@ -483,7 +483,7 @@ class FilesystemDisplay {
                     e.size = "--";
                 }
                 if (typeof e.lastAccessed === "number") {
-                    e.lastAccessed = new Date(e.lastAccessed).toLocaleString();
+                    e.lastAccessed = new Date(e.lastAccessed).toLocaleString(_t.locale);
                 } else {
                     e.lastAccessed = "--";
                 }
@@ -495,7 +495,7 @@ class FilesystemDisplay {
                                 </svg><h3></h3><h4></h4><h4></h4><h4></h4>`;
                 let labels = entry.querySelectorAll("h3, h4");
                 labels[0].textContent = rawName;
-                labels[1].textContent = type;
+                labels[1].textContent = _t.has("fs.type." + type) ? _t("fs.type." + type) : type;
                 labels[2].textContent = e.size;
                 labels[3].textContent = e.lastAccessed;
 
@@ -529,7 +529,7 @@ class FilesystemDisplay {
 
         this.reCalculateDiskUsage = async path => {
             this.fsBlock = null;
-            this.space_bar.text.innerHTML = "Calculating available space...";
+            this.space_bar.text.innerHTML = _t("fs.calculating");
             this.space_bar.bar.removeAttribute("value");
 
             window.si.fsSize().then(d => {
@@ -540,7 +540,7 @@ class FilesystemDisplay {
                 });
                 this.renderDiskUsage(this.fsBlock);
             }).catch(() => {
-                this.space_bar.text.innerHTML = "Could not calculate mountpoint usage.";
+                this.space_bar.text.innerHTML = _t("fs.usageError");
                 this.space_bar.bar.value = 100;
             });
         };
@@ -553,15 +553,15 @@ class FilesystemDisplay {
 
             // See #226
             if (!isNaN(fsBlock.use)) {
-                this.space_bar.text.innerHTML = `Mount <strong>${window._escapeHtml(displayMount)}</strong> used <strong>${Math.round(fsBlock.use)}%</strong>`;
+                this.space_bar.text.innerHTML = _t("fs.usage", { mount: `<strong>${window._escapeHtml(displayMount)}</strong>`, percent: `<strong>${Math.round(fsBlock.use)}%</strong>` });
                 this.space_bar.bar.value = Math.round(fsBlock.use);
             } else if (!isNaN((fsBlock.size / fsBlock.used) * 100)) {
                 let usage = Math.round((fsBlock.size / fsBlock.used) * 100);
 
-                this.space_bar.text.innerHTML = `Mount <strong>${window._escapeHtml(displayMount)}</strong> used <strong>${usage}%</strong>`;
+                this.space_bar.text.innerHTML = _t("fs.usage", { mount: `<strong>${window._escapeHtml(displayMount)}</strong>`, percent: `<strong>${usage}%</strong>` });
                 this.space_bar.bar.value = usage;
             } else {
-                this.space_bar.text.innerHTML = "Could not calculate mountpoint usage.";
+                this.space_bar.text.innerHTML = _t("fs.usageError");
                 this.space_bar.bar.value = 100;
             }
         };
@@ -606,7 +606,7 @@ class FilesystemDisplay {
                                     ${this.icons["backwards"].svg}
                                 </svg>
                             </button>
-                            <span>Page: <span class="page_num"/></span><span>/</span> <span class="page_count"></span></span>
+                            <span>${_t("pdf.page")}: <span class="page_num"/></span><span>/</span> <span class="page_count"></span></span>
                             <button class="next_page">
                                 <svg viewBox="0 0 ${this.icons["forwards"].width} ${this.icons["forwards"].height}" fill="${this.iconcolor}">
                                     ${this.icons["forwards"].svg}
@@ -637,7 +637,7 @@ class FilesystemDisplay {
                             if (err) {
                                 new Modal({
                                     type: "info",
-                                    title: "Failed to load file: " + window._escapeHtml(block.path),
+                                    title: _t("fs.loadFailed", { path: window._escapeHtml(block.path) }),
                                     html: window._escapeHtml(String(err))
                                 });
                                 console.log(err);
@@ -654,7 +654,7 @@ class FilesystemDisplay {
                                     title: _escapeHtml(name),
                                     html: `<textarea id="fileEdit" rows="40" cols="150" spellcheck="false">${window._escapeHtml(data)}</textarea><p id="fedit-status"></p>`,
                                     buttons: [
-                                        {label:"Save to Disk",action:`window.writeFile(window.fsDisp._editTargets[${target}])`}
+                                        {label:_t("button.saveToDisk"),action:`window.writeFile(window.fsDisp._editTargets[${target}])`}
                                     ]
                                 }, () => {
                                     window.keyboard.attach();

@@ -1,7 +1,8 @@
 // Login intro. "full" (about 1.6s): boot lines with real values, the logo with one
 // glitch, the logo frame unfolding into the shell frame, then the panels switching on.
 // "lock" (about 0.45s): only the frame and the panels. Any key ends it at once.
-const { A } = require("./screen.js");
+const { A, Screen } = require("./screen.js");
+const { tr } = require("./text.js");
 const { box, fmtBytes, placeName } = require("./hud.js");
 
 // "exDEXex" in block letters: lower-case letters are one row shorter
@@ -107,8 +108,8 @@ class Intro {
                 screen.fill(r.x + r.w, r.y, Math.max(0, cols - r.x - r.w), r.h, { fg: th.fg, bg });
             }
             if (layout.mode !== "single" && layout.mode !== "zoom") box(screen, r, p > 0.7 ? app.title() : "", th.accent, bg, glyphs, th.bright);
-            const msg = `ACCESS GRANTED // ${app.userHost()}`;
-            if (p < 0.9) screen.text(Math.floor((cols - msg.length) / 2), r.y + Math.floor(r.h / 2), msg, { fg: th.bright, bg, at: A.BOLD });
+            const msg = `${tr("tui.accessGranted")} // ${app.userHost()}`;
+            if (p < 0.9) screen.text(Math.max(0, Math.floor((cols - Screen.textWidth(msg)) / 2)), r.y + Math.floor(r.h / 2), msg, { fg: th.bright, bg, at: A.BOLD });
             return null;
         }
 
@@ -131,15 +132,17 @@ class Intro {
     bootLines(app) {
         const hw = app.data.hw;
         const d = app.data;
-        const lines = [
-            `kernel   ${hw.kernel}`,
-            `cpu      ${hw.model} x${hw.cores}`,
-            `memory   ${fmtBytes(hw.memTotal)}`
+        const rows = [
+            [tr("tui.boot.kernel"), hw.kernel],
+            ["cpu", `${hw.model} x${hw.cores}`],
+            [tr("tui.boot.memory"), fmtBytes(hw.memTotal)]
         ];
-        if (hw.disk) lines.push(`disk     ${fmtBytes(hw.disk.total)}, ${fmtBytes(hw.disk.free)} free`);
-        const from = d.clientIp ? `${d.clientIp}${d.clientLoc ? "  " + placeName(d.clientLoc) : d.clientLocal ? "  local network" : ""}` : "local";
-        lines.push(`link     ${from} -> ${hw.hostname}`);
-        return lines;
+        if (hw.disk) rows.push([tr("tui.boot.disk"), tr("tui.boot.diskValue", { total: fmtBytes(hw.disk.total), free: fmtBytes(hw.disk.free) })]);
+        const from = d.clientIp ? `${d.clientIp}${d.clientLoc ? "  " + placeName(d.clientLoc) : d.clientLocal ? "  " + tr("tui.boot.localNetwork") : ""}` : tr("tui.boot.local");
+        rows.push([tr("tui.boot.link"), `${from} -> ${hw.hostname}`]);
+        // Values line up after the widest label
+        const col = Math.max(9, ...rows.map(([label]) => Screen.textWidth(label) + 3));
+        return rows.map(([label, value]) => label + " ".repeat(col - Screen.textWidth(label)) + value);
     }
 }
 

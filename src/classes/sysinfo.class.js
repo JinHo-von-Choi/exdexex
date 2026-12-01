@@ -23,15 +23,15 @@ class Sysinfo {
                 <h2>JAN 1</h2>
             </div>
             <div>
-                <h1>UPTIME</h1>
+                <h1>${_t("sysinfo.uptime")}</h1>
                 <h2>0:0:0</h2>
             </div>
             <div>
-                <h1>TYPE</h1>
+                <h1>${_t("sysinfo.type")}</h1>
                 <h2>${os}</h2>
             </div>
             <div>
-                <h1>POWER</h1>
+                <h1>${_t("sysinfo.power")}</h1>
                 <h2>00%</h2>
             </div>
         </div>`;
@@ -51,46 +51,9 @@ class Sysinfo {
 
         document.querySelector("#mod_sysinfo > div:first-child > h1").innerHTML = time.getFullYear();
 
-        let month = time.getMonth();
-        switch(month) {
-            case 0:
-                month = "JAN";
-                break;
-            case 1:
-                month = "FEB";
-                break;
-            case 2:
-                month = "MAR";
-                break;
-            case 3:
-                month = "APR";
-                break;
-            case 4:
-                month = "MAY";
-                break;
-            case 5:
-                month = "JUN";
-                break;
-            case 6:
-                month = "JUL";
-                break;
-            case 7:
-                month = "AUG";
-                break;
-            case 8:
-                month = "SEP";
-                break;
-            case 9:
-                month = "OCT";
-                break;
-            case 10:
-                month = "NOV";
-                break;
-            case 11:
-                month = "DEC";
-                break;
-        }
-        document.querySelector("#mod_sysinfo > div:first-child > h2").innerHTML = month+" "+time.getDate();
+        // "DEC 1" in English, "12월 1일" in Korean
+        document.querySelector("#mod_sysinfo > div:first-child > h2").textContent =
+            new Intl.DateTimeFormat(_t.locale, { month: "short", day: "numeric" }).format(time).toUpperCase();
 
         let timeToNewDay = ((23 - time.getHours()) * 3600000) + ((59 - time.getMinutes()) * 60000);
         setTimeout(() => {
@@ -121,14 +84,14 @@ class Sysinfo {
             let indicator = document.querySelector("#mod_sysinfo > div:last-child > h2");
             if (bat.hasBattery) {
                 if (bat.isCharging) {
-                    indicator.innerHTML = "CHARGE";
+                    indicator.textContent = _t("sysinfo.charging");
                 } else if (bat.acConnected) {
-                    indicator.innerHTML = "WIRED";
+                    indicator.textContent = _t("sysinfo.wired");
                 } else {
                     indicator.innerHTML = bat.percent+"%";
                 }
             } else {
-                indicator.innerHTML = "ON";
+                indicator.textContent = _t("sysinfo.on");
             }
         });
     }

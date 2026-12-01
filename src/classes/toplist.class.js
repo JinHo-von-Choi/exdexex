@@ -6,7 +6,7 @@ class Toplist {
         this.parent = document.getElementById(parentId);
         this._element = document.createElement("div");
         this._element.setAttribute("id", "mod_toplist");
-        this._element.innerHTML = `<h1>TOP PROCESSES<i>PID | NAME | CPU | MEM</i></h1><br>
+        this._element.innerHTML = `<h1>${_t("toplist.title")}<i>${_t("toplist.columns")}</i></h1><br>
         <table id="mod_toplist_table"></table>`;
         this._element.onclick = this.processList;
 
@@ -199,19 +199,19 @@ class Toplist {
         new Modal(
             {
                 type: "custom",
-                title: "Active Processes",
+                title: _t("processes.title"),
                 html: `
 <table id=\"processContainer\">
     <thead>
         <tr>
-            <td class="pid header">PID</td>
-            <td class="name header">Name</td>
-            <td class="user header">User</td>
-            <td class="cpu header">CPU</td>
-            <td class="mem header">Memory</td>
-            <td class="state header">State</td>
-            <td class="started header">Started</td>
-            <td class="runtime header">Runtime</td>
+            <td class="pid header" data-key="PID">PID</td>
+            <td class="name header" data-key="Name">${_t("processes.name")}</td>
+            <td class="user header" data-key="User">${_t("processes.user")}</td>
+            <td class="cpu header" data-key="CPU">CPU</td>
+            <td class="mem header" data-key="Memory">${_t("processes.memory")}</td>
+            <td class="state header" data-key="State">${_t("processes.state")}</td>
+            <td class="started header" data-key="Started">${_t("processes.started")}</td>
+            <td class="runtime header" data-key="Runtime">${_t("processes.runtime")}</td>
         </tr>
     </thead>
     <tbody id=\"processList\">
@@ -231,7 +231,7 @@ class Toplist {
                 for (let header of headers) {
                     header.textContent = header.textContent.replace('\u25B2', "").replace('\u25BC', "");
                 }
-                setSortKey(title);
+                setSortKey(header.dataset.key);
                 if (sortKey){
                     header.textContent = `${title}${ascending ? '\u25B2' : '\u25BC'}`;
                 }

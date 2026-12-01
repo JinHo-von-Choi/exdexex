@@ -31,6 +31,7 @@ div#mod_hardwareInspector_inner {
     align-items: center;
     justify-content: space-evenly;
     flex-wrap: wrap;
+    column-gap: 0.8vh;
     width: 100%;
 }
 

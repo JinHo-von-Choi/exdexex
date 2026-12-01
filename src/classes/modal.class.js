@@ -9,8 +9,8 @@ class Modal {
         while (typeof window.modals[this.id] !== "undefined") {
             this.id = require("nanoid")();
         }
-        this.title = options.title || options.type || "Modal window";
-        this.message = options.message || "Lorem ipsum dolor sit amet.";
+        this.title = options.title || options.type;
+        this.message = options.message || "";
         this.onclose = onclose;
         this.classes = "modal_popup";
         let buttons = [];
@@ -24,26 +24,26 @@ class Modal {
             case "error":
                 this.classes += " error";
                 zindex = 1500;
-                buttons.push({label:"PANIC", action:"window.modals['"+this.id+"'].close();"}, {label:"RELOAD", action:"window.location.reload(true);"});
+                buttons.push({label:_t("modal.panic"), action:"window.modals['"+this.id+"'].close();"}, {label:_t("modal.reload"), action:"window.location.reload(true);"});
                 augs.push("tr-clip", "bl-rect", "r-clip");
                 break;
             case "warning":
                 this.classes += " warning";
                 zindex = 1000;
-                buttons.push({label:"OK", action:"window.modals['"+this.id+"'].close();"});
+                buttons.push({label:_t("modal.ok"), action:"window.modals['"+this.id+"'].close();"});
                 augs.push("bl-clip", "tr-clip", "r-rect", "b-rect");
                 break;
             case "custom":
                 this.classes += " info custom";
                 zindex = 500;
                 buttons = options.buttons || [];
-                buttons.push({label:"Close", action:"window.modals['"+this.id+"'].close();"});
+                buttons.push({label:_t("modal.close"), action:"window.modals['"+this.id+"'].close();"});
                 augs.push("tr-clip", "bl-clip");
                 break;
             default:
                 this.classes += " info";
                 zindex = 500;
-                buttons.push({label:"OK", action:"window.modals['"+this.id+"'].close();"});
+                buttons.push({label:_t("modal.ok"), action:"window.modals['"+this.id+"'].close();"});
                 augs.push("tr-clip", "bl-clip");
                 break;
         }

@@ -24,7 +24,7 @@ class Cpuinfo {
 
             let innercontainer = document.createElement("div");
             innercontainer.setAttribute("id", "mod_cpuinfo_innercontainer");
-            innercontainer.innerHTML = `<h1>CPU USAGE<i>${cpuName}</i></h1>
+            innercontainer.innerHTML = `<h1>${_t("cpuinfo.title")}<i>${cpuName}</i></h1>
                 <div>
                     <h1># <em>1</em> - <em>${divide}</em><br>
                     <i id="mod_cpuinfo_usagecounter0">Avg. --%</i></h1>
@@ -37,7 +37,7 @@ class Cpuinfo {
                 </div>
                 <div>
                     <div>
-                        <h1>${(process.platform === "win32") ? "CORES" : "TEMP"}<br>
+                        <h1>${(process.platform === "win32") ? _t("cpuinfo.cores") : "TEMP"}<br>
                         <i id="mod_cpuinfo_temp">${(process.platform === "win32") ? data.cores : "--°C"}</i></h1>
                     </div>
                     <div>
@@ -49,7 +49,7 @@ class Cpuinfo {
                         <i id="mod_cpuinfo_speed_max">--GHz</i></h1>
                     </div>
                     <div>
-                        <h1>TASKS<br>
+                        <h1>${_t("cpuinfo.tasks")}<br>
                         <i id="mod_cpuinfo_tasks">---</i></h1>
                     </div>
                 </div>`;
