@@ -1,3 +1,5 @@
+const { displayRows, byUsage } = require("../process-list.js");
+
 class Toplist {
     constructor(parentId) {
         if (!parentId) throw "Missing parameters";
@@ -24,23 +26,9 @@ class Toplist {
 
         this.currentlyUpdating = true;
         window.si.processes().then(data => {
-            if (window.settings.excludeThreadsFromToplist === true) {
-                data.list = data.list.sort((a, b) => {
-                    return (a.pid-b.pid);
-                }).filter((e, index, a) => {
-                    let i = a.findIndex(x => x.name === e.name);
-                    if (i !== -1 && i !== index) {
-                        a[i].cpu = a[i].cpu+e.cpu;
-                        a[i].mem = a[i].mem+e.mem;
-                        return false;
-                    }
-                    return true;
-                });
-            }
-
-            let list = data.list.sort((a, b) => {
-                return ((b.cpu-a.cpu)*100 + b.mem-a.mem);
-            }).splice(0, 5);
+            let list = displayRows(data.list, window.settings.excludeThreadsFromToplist === true)
+                .sort(byUsage)
+                .slice(0, 5);
 
             document.querySelectorAll("#mod_toplist_table > tr").forEach(el => {
                 el.remove();
@@ -105,26 +93,12 @@ class Toplist {
             if (currentlyUpdating) return;
             currentlyUpdating = true;
             window.si.processes().then(data => {
-                if (window.settings.excludeThreadsFromToplist === true) {
-                    data.list = data.list.sort((a, b) => {
-                        return (a.pid - b.pid);
-                    }).filter((e, index, a) => {
-                        let i = a.findIndex(x => x.name === e.name);
-                        if (i !== -1 && i !== index) {
-                            a[i].cpu = a[i].cpu + e.cpu;
-                            a[i].mem = a[i].mem + e.mem;
-                            return false;
-                        }
-                        return true;
-                    });
-                }
-
-                data.list.forEach(proc => {
+                let rows = displayRows(data.list, window.settings.excludeThreadsFromToplist === true);
+                rows.forEach(proc => {
                     proc.runtime = new Date(Date.now() - Date.parse(proc.started));
                 });
 
-                currentlyUpdating = false;
-                let list = data.list.sort((a, b) => {
+                let list = rows.sort((a, b) => {
                     switch (sortKey) {
                         case "PID":
                             if (ascending) return a.pid - b.pid;
@@ -169,12 +143,11 @@ class Toplist {
                             else return b.runtime - a.runtime;
                         default:
                             // default to the same sorting as the toplist
-                            return ((b.cpu - a.cpu) * 100 + b.mem - a.mem);
+                            return byUsage(a, b);
                     }
                 });
 
-                if (removed) clearInterval(updateInterval);
-                else {
+                if (!removed) {
                     document.querySelectorAll("#processList > tr").forEach(el => {
                         el.remove();
                     });
@@ -192,6 +165,10 @@ class Toplist {
                         document.getElementById("processList").append(el);
                     });
                 }
+            }).catch(e => {
+                console.warn("Process list: update failed", e);
+            }).finally(() => {
+                currentlyUpdating = false;
             });
         }
 
@@ -220,7 +197,7 @@ class Toplist {
             },
             () => {
                 removed = true;
-                //clearInterval(updateInterval);
+                clearInterval(updateInterval);
             }
         );
 

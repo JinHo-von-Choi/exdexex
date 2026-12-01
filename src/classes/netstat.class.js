@@ -39,29 +39,13 @@ class Netstat {
             this.updateInfo();
         }, 2000);
 
-        // Init GeoIP integrated backend
+        // GeoIP lookups run in the main process, which downloads and opens the database.
+        // Without it the globe shows no location, but the external IP lookup and the
+        // online check still run.
         this.geoLookup = {
-            get: () => null
+            get: ip => host.geoip(ip)
         };
-        let geolite2 = require("geolite2-redist");
-        let maxmind = require("maxmind");
-        // The databases are stored in the config dir: the default location inside the
-        // package is read-only in installed builds
-        let geoDir = require("path").join(require("@electron/remote").app.getPath("userData"), "geoIPcache");
-        require("fs").mkdirSync(geoDir, {recursive: true});
-        geolite2.downloadDbs({path: geoDir, dbList: ["GeoLite2-City"]}).then(() => {
-            return geolite2.open('GeoLite2-City', path => {
-                return maxmind.open(path);
-            }, geoDir);
-        }).then(lookup => {
-            this.geoLookup = lookup;
-        }).catch(e => {
-            // Without the GeoIP database the globe shows no location, but the external IP
-            // lookup and the online check still run
-            let electron = require("electron");
-            electron.ipcRenderer.send("log", "note", "NetStat: Could not load the GeoIP database");
-            electron.ipcRenderer.send("log", "debug", `Error: ${e}`);
-        }).finally(() => {
+        host.geoipReady().finally(() => {
             this.lastconn.finished = true;
         });
     }
@@ -78,9 +62,21 @@ class Netstat {
     updateInfo() {
         if (this._updating) return;
         this._updating = true;
+        if (window.hud && window.hud.isRemote) {
+            this.updateRemote().catch(e => {
+                console.warn("Network status: remote update failed", e);
+            }).finally(() => {
+                this._updating = false;
+            });
+            return;
+        }
         this.getInterfaces().then(async data => {
             let offline = false;
 
+            if (!Array.isArray(data) || data.length === 0) {
+                this.showNoConnection();
+                return;
+            }
             let net = data[0];
             let netID = 0;
 
@@ -103,15 +99,9 @@ class Netstat {
                     if (data[netID]) {
                         net = data[netID];
                     } else {
-                        // No external connection!
-                        this.iface = null;
-                        document.getElementById("mod_netstat_iname").innerText = _t("netstat.interface", { name: `(${_t("net.offline")})` });
-
-                        this.offline = true;
-                        document.querySelector("#mod_netstat_innercontainer > div:first-child > h2").textContent = _t("net.offline");
-                        document.querySelector("#mod_netstat_innercontainer > div:nth-child(2) > h2").innerHTML = "--.--.--.--";
-                        document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = "--ms";
-                        break;
+                        // No external connection
+                        this.showNoConnection();
+                        return;
                     }
                 }
             }
@@ -145,9 +135,8 @@ class Netstat {
                     }).catch(e => {
                         this.failedAttempts[e] = (this.failedAttempts[e] || 0) + 1;
                         if (this.failedAttempts[e] > 2) return;
-                        let electron = require("electron");
-                        electron.ipcRenderer.send("log", "note", "NetStat: Could not get the external IP from myexternalip.com");
-                        electron.ipcRenderer.send("log", "debug", `Error: ${e}`);
+                        host.log("note", "NetStat: Could not get the external IP from myexternalip.com");
+                        host.log("debug", `Error: ${e}`);
                     }).finally(() => {
                         this.lastconn = {finished: true};
                     });
@@ -180,6 +169,44 @@ class Netstat {
             this._updating = false;
         });
     }
+    // While an SSH pane has the focus: the server's address and location, and the round
+    // trip time through the SSH connection
+    async updateRemote() {
+        const route = await window.hud.firstHop();
+        if (!route) return;
+        const snap = window.hud.snapshot;
+        this.iface = snap && snap.network.iface ? snap.network.iface : null;
+        const tunnels = (await window.exdex.tunnels.list()).filter(t => t.active && t.hostId === route.target.id);
+        const tunnelText = tunnels.length ? ` \u00b7 ${_t("netstat.tunnels", { n: tunnels.length })}` : "";
+        document.getElementById("mod_netstat_iname").innerText = _t("netstat.interface", { name: `${this.iface || "--"} @ ${route.target.label}` }) + tunnelText;
+
+        const targetIp = /^\d+\.\d+\.\d+\.\d+$/.test(route.target.hostname) ? route.target.hostname : await host.lookup(route.target.hostname);
+        // Round trip through the SSH connection, measured by the remote collector
+        const rtt = snap ? snap.network.rttMs : null;
+
+        this.offline = false;
+        document.querySelector("#mod_netstat_innercontainer > div:first-child > h2").textContent = "SSH";
+        document.querySelector("#mod_netstat_innercontainer > div:nth-child(2) > h2").innerText = targetIp || route.target.hostname;
+        document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = rtt === null ? "--ms" : Math.round(rtt) + "ms";
+
+        // The globe shows the server; private addresses have no location, so the last hop
+        // with a public address is used
+        const located = [targetIp, ...[...route.chain].reverse().slice(1).map(h => h.hostname)]
+            .map(ip => ip && this.geoLookup ? { ip, record: this.geoLookup.get(ip) } : null)
+            .find(x => x && x.record && x.record.location);
+        this.ipinfo = { ip: targetIp, geo: located ? located.record.location : null };
+        this.runsBeforeGeoIPUpdate = 0;   // back on a local pane, look up this computer again
+    }
+
+    // Shown when there is no interface to report on
+    showNoConnection() {
+        this.iface = null;
+        this.offline = true;
+        document.getElementById("mod_netstat_iname").innerText = _t("netstat.interface", { name: `(${_t("net.offline")})` });
+        document.querySelector("#mod_netstat_innercontainer > div:first-child > h2").textContent = _t("net.offline");
+        document.querySelector("#mod_netstat_innercontainer > div:nth-child(2) > h2").innerHTML = "--.--.--.--";
+        document.querySelector("#mod_netstat_innercontainer > div:nth-child(3) > h2").innerHTML = "--ms";
+    }
     async httpsReachable() {
         if (Date.now() - this._httpsCheck.at < 15000) return this._httpsCheck.ok;
         let ok = await fetch("https://myexternalip.com/json", {method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000)})
@@ -188,31 +215,9 @@ class Netstat {
         this._httpsCheck = {ok, at: Date.now()};
         return ok;
     }
+    // Time to open a TCP connection to target:port, in ms (measured by the main process)
     ping(target, port, local) {
-        return new Promise((resolve, reject) => {
-            let s = new require("net").Socket();
-            let start = process.hrtime();
-
-            s.connect({
-                port,
-                host: target,
-                localAddress: local,
-                family: 4
-            }, () => {
-                let time_arr = process.hrtime(start);
-                let time = (time_arr[0] * 1e9 + time_arr[1]) / 1e6;
-                resolve(time);
-                s.destroy();
-            });
-            s.on('error', e => {
-                s.destroy();
-                reject(e);
-            });
-            s.setTimeout(1900, function() {
-                s.destroy();
-                reject(new Error("Socket timeout"));
-            });
-        });
+        return host.ping(target, port, local);
     }
 }
 

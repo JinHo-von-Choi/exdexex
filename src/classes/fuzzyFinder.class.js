@@ -18,7 +18,7 @@ class FuzzyFinder {
                     <li></li>
                 </ul>`,
             buttons: [
-                {label: _t("fuzzy.select"), action: "window.activeFuzzyFinder.submit()"}
+                {label: _t("fuzzy.select"), action: () => window.activeFuzzyFinder.submit()}
             ]
         }, () => {
             delete window.activeFuzzyFinder;

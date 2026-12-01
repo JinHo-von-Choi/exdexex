@@ -3,11 +3,37 @@ const fs = require("fs");
 const fsp = require("fs/promises");
 const os = require("os");
 
+const parse = require("../shared/proc-parser.js");
+
 const CLK_TCK = 100;   // USER_HZ on Linux
 
 function read(file) {
     try { return fs.readFileSync(file, "utf8"); } catch (e) { return ""; }
 }
+
+// Memory page size in bytes, from the AT_PAGESZ entry of /proc/self/auxv. ARM64 kernels
+// can use 16 or 64 KB pages, and RSS in /proc/<pid>/stat is counted in pages.
+function readPageSize() {
+    const AT_PAGESZ = 6;
+    try {
+        const buf = fs.readFileSync("/proc/self/auxv");
+        const wide = !["arm", "ia32", "mips", "mipsel", "ppc"].includes(process.arch);
+        const size = wide ? 8 : 4;
+        const le = os.endianness() === "LE";
+        const word = off => wide
+            ? Number(le ? buf.readBigUInt64LE(off) : buf.readBigUInt64BE(off))
+            : (le ? buf.readUInt32LE(off) : buf.readUInt32BE(off));
+        for (let off = 0; off + 2 * size <= buf.length; off += 2 * size) {
+            const type = word(off);
+            if (type === 0) break;
+            if (type === AT_PAGESZ) return word(off + size) || 4096;
+        }
+    } catch (e) {
+        // not Linux or not readable
+    }
+    return 4096;
+}
+const PAGE_SIZE = readPageSize();
 
 class SysInfo {
     constructor() {
@@ -42,44 +68,22 @@ class SysInfo {
 
     // CPU usage per core and in total, from the difference to the previous sample
     sampleCpu() {
-        const lines = read("/proc/stat").split("\n").filter(l => /^cpu\d* /.test(l));
-        const now = lines.map(l => {
-            const v = l.trim().split(/\s+/).slice(1).map(Number);
-            const idle = v[3] + (v[4] || 0);
-            const total = v.reduce((a, b) => a + b, 0);
-            return { idle, total };
-        });
-        if (this.prevCpu && this.prevCpu.length === now.length) {
-            const usage = now.map((c, i) => {
-                const dt = c.total - this.prevCpu[i].total;
-                const di = c.idle - this.prevCpu[i].idle;
-                return dt > 0 ? Math.max(0, Math.min(100, 100 * (1 - di / dt))) : 0;
-            });
-            this.cpu = { total: usage[0], cores: usage.slice(1) };
-        }
+        const now = parse.parseStat(read("/proc/stat"));
+        const usage = parse.cpuUsage(this.prevCpu, now);
+        if (usage) this.cpu = usage;
         this.prevCpu = now;
         return this.cpu;
     }
 
     mem() {
-        const info = {};
-        for (const line of read("/proc/meminfo").split("\n")) {
-            const m = /^(\w+):\s+(\d+)/.exec(line);
-            if (m) info[m[1]] = Number(m[2]) * 1024;
-        }
-        const total = info.MemTotal || os.totalmem();
-        const available = info.MemAvailable ?? os.freemem();
-        return {
-            total,
-            used: total - available,
-            swapTotal: info.SwapTotal || 0,
-            swapUsed: (info.SwapTotal || 0) - (info.SwapFree || 0)
-        };
+        const m = parse.parseMeminfo(read("/proc/meminfo"));
+        const total = m.total || os.totalmem();
+        const used = m.total ? m.used : os.totalmem() - os.freemem();
+        return { total, used, swapTotal: m.swapTotal, swapUsed: m.swapUsed };
     }
 
     load() {
-        const v = read("/proc/loadavg").split(" ").slice(0, 3).map(Number);
-        return v.length === 3 && v.every(n => !isNaN(n)) ? v : os.loadavg();
+        return parse.parseLoadavg(read("/proc/loadavg")) || os.loadavg();
     }
 
     uptime() {
@@ -88,18 +92,8 @@ class SysInfo {
 
     // Interface of the default route, its IPv4 address and traffic rates in bytes/s
     sampleNet() {
-        let iface = null;
-        for (const line of read("/proc/net/route").split("\n").slice(1)) {
-            const f = line.trim().split(/\s+/);
-            if (f[1] === "00000000" && f[7] === "00000000") { iface = f[0]; break; }
-        }
-        const counters = {};
-        for (const line of read("/proc/net/dev").split("\n").slice(2)) {
-            const m = /^\s*([^:]+):\s*(.*)$/.exec(line);
-            if (!m) continue;
-            const v = m[2].trim().split(/\s+/).map(Number);
-            counters[m[1]] = { rx: v[0], tx: v[8] };
-        }
+        const iface = parse.defaultRouteIface(read("/proc/net/route"));
+        const counters = parse.parseNetDev(read("/proc/net/dev"));
         const now = Date.now();
         const c = iface && counters[iface];
         let up = 0, down = 0;
@@ -124,7 +118,6 @@ class SysInfo {
         this.scanning = true;
         try {
             const memTotal = os.totalmem();
-            const pageSize = 4096;
             const now = Date.now();
             const elapsed = this.prevProcsAt ? (now - this.prevProcsAt) / 1000 : 0;
             const pids = (await fsp.readdir("/proc")).filter(n => /^\d+$/.test(n));
@@ -134,15 +127,9 @@ class SysInfo {
                 const batch = pids.slice(i, i + 64).map(async pid => {
                     let stat;
                     try { stat = await fsp.readFile(`/proc/${pid}/stat`, "utf8"); } catch (e) { return; }  // gone or hidden
-                    const open = stat.indexOf("(");
-                    const close = stat.lastIndexOf(")");
-                    if (open < 0 || close < 0) return;
-                    const name = stat.slice(open + 1, close);
-                    const f = stat.slice(close + 2).split(" ");
-                    // Fields after the name start at "state" (field 3 of proc_pid_stat(5))
-                    const ticks = Number(f[11]) + Number(f[12]);
-                    const start = f[19];
-                    const rss = Number(f[21]) * pageSize;
+                    const p = parse.parseProcStat(stat, PAGE_SIZE);
+                    if (!p) return;
+                    const { name, ticks, start, rss } = p;
                     const key = `${pid}:${start}`;
                     current.set(key, ticks);
                     const prev = this.prevProcs.get(key);
@@ -175,4 +162,4 @@ class SysInfo {
     }
 }
 
-module.exports = { SysInfo };
+module.exports = { SysInfo, PAGE_SIZE };

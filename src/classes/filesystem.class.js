@@ -2,14 +2,12 @@ class FilesystemDisplay {
     constructor(opts) {
         if (!opts.parentId) throw "Missing options";
 
-        const fs = require("fs");
-        const path = require("path");
         this.cwd = [];
         this.cwd_path = null;
         this.iconcolor = `rgb(${window.theme.r}, ${window.theme.g}, ${window.theme.b})`;
         this._formatBytes = (a,b) => {if(0==a)return"0 Bytes";var c=1024,d=b||2,e=["Bytes","KB","MB","GB","TB","PB","EB","ZB","YB"],f=Math.floor(Math.log(a)/Math.log(c));return parseFloat((a/Math.pow(c,f)).toFixed(d))+" "+e[f]};
-        this.fileIconsMatcher = require("./assets/misc/file-icons-match.js");
-        this.icons = require("./assets/icons/file-icons.json");
+        this.fileIconsMatcher = require("../assets/misc/file-icons-match.js");
+        this.icons = require("../assets/icons/file-icons.json");
         this.edexIcons = {
             theme: {
                 width: 24,
@@ -52,6 +50,10 @@ class FilesystemDisplay {
             text: document.querySelector("#fs_space_bar > h3"),
             bar: document.querySelector("#fs_space_bar > progress")
         };
+        this._diskView = false;
+        document.getElementById("fs_space_bar").addEventListener("click", () => {
+            if (this._diskView) this.render(this.cwd);
+        });
         this.fsBlock = {};
         this.dirpath = "";
         this.failed = false;
@@ -66,25 +68,6 @@ class FilesystemDisplay {
             }
         }, 1000);
 
-        this._asyncFSwrapper = new Proxy(fs, {
-            get: function(fs, prop) {
-                if (prop in fs) {
-                    return function(...args) {
-                        return new Promise((resolve, reject) => {
-                            fs[prop](...args, (err, d) => {
-                                if (typeof err !== "undefined" && err !== null) reject(err);
-                                if (typeof d !== "undefined") resolve(d);
-                                if (typeof d === "undefined" && typeof err === "undefined") resolve();
-                            });
-                        });
-                    }
-                }
-            },
-            set: function() {
-                return false;
-            }
-        });
-
         this.setFailedState = () => {
             this.failed = true;
             container.innerHTML = `
@@ -93,6 +76,18 @@ class FilesystemDisplay {
         };
 
         this.followTab = () => {
+            // An SSH pane: the panel shows the server's files through SFTP
+            const node = window.workspace && window.workspace.focusedNode ? window.workspace.focusedNode() : null;
+            const remote = node && node.kind === "ssh" ? { sessionId: node.session, label: node.label } : null;
+            const wasRemote = this.remote;
+            this.remote = remote;
+            if (remote || wasRemote) {
+                if (this._fsWatcher) { this._fsWatcher.close(); this._fsWatcher = null; }
+                this.failed = false;
+            }
+            if (remote) return this.followRemote(remote);
+            if (wasRemote) this.readFS(window.term[window.currentTerm].cwd || window.settings.cwd);
+
             // Don't follow tabs when running in detached mode, see #432
             if (this._noTracking) return false;
 
@@ -117,16 +112,78 @@ class FilesystemDisplay {
                 }
             };
         };
+
+        // The panel follows the shell's directory when the server's shell reports it (OSC 7,
+        // see the README); otherwise it starts in the home directory and is moved by clicks
+        this.followRemote = async remote => {
+            const num = window.currentTerm;
+            const term = window.term[num];
+            this.remoteFollows = Boolean(term && term.cwd);
+            term.oncwdchange = cwd => {
+                if (!cwd || window.currentTerm !== num || !this.remote) return;
+                this.remoteFollows = true;
+                if (cwd !== this.dirpath) this.readFS(cwd);
+            };
+            clearTimeout(this._remoteRetry);
+            let start = term && term.cwd;
+            if (!start) {
+                try {
+                    start = await window.exdex.sftp.home(remote.sessionId);
+                } catch (e) {
+                    // Not connected yet (the sign-in may still be waiting for the user): try
+                    // again while the pane keeps the focus
+                    if (this.remote !== remote) return;
+                    this.setRemoteMessage(e.message);
+                    this._remoteRetry = setTimeout(() => {
+                        if (this.remote === remote) this.followRemote(remote);
+                    }, 2000);
+                    return;
+                }
+            }
+            if (this.remote === remote) this.readFS(start);
+        };
+
+        this.setRemoteMessage = text => {
+            this.filesContainer.innerHTML = "";
+            const msg = document.createElement("h2");
+            msg.id = "fs_disp_error";
+            msg.textContent = text.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+            this.filesContainer.append(msg);
+        };
+
         this.followTab();
 
         this.watchFS = dir => {
             if (this._fsWatcher) {
                 this._fsWatcher.close();
             }
-            this._fsWatcher = fs.watch(dir, (eventType, filename) => {
+            // The watcher runs in the main process and starts a moment later; closing it
+            // before then stops it as soon as it has started
+            const watcher = {
+                closed: false,
+                stop: null,
+                close() {
+                    this.closed = true;
+                    if (this.stop) this.stop();
+                }
+            };
+            this._fsWatcher = watcher;
+            // The system may refuse more watchers (ENOSPC: inotify limit) or the folder may
+            // not allow it; the list then updates only when the directory changes
+            host.watch(dir, eventType => {
                 if (eventType != "change") { // #758 - Don't refresh file view if only file contents have changed.
                     this._runNextTick = true;
                 }
+            }, e => {
+                console.warn(`File browser: stopped watching ${dir}: ${e.message}`);
+                watcher.close();
+                if (this._fsWatcher === watcher) this._fsWatcher = null;
+            }).then(stop => {
+                watcher.stop = stop;
+                if (watcher.closed) stop();
+            }, e => {
+                console.warn(`File browser: cannot watch ${dir} for changes: ${e.message}`);
+                if (this._fsWatcher === watcher) this._fsWatcher = null;
             });
         };
 
@@ -151,6 +208,7 @@ class FilesystemDisplay {
         };
 
         this.readFS = async dir => {
+            if (this.remote) return this.readRemote(dir);
             if (this.failed === true || this._reading) return false;
             this._reading = true;
 
@@ -163,7 +221,8 @@ class FilesystemDisplay {
 
             if (process.platform === "win32" && dir.endsWith(":")) dir = dir+"\\";
             let tcwd = dir;
-            let content = await this._asyncFSwrapper.readdir(tcwd).catch(err => {
+            // Names with their type, size and date, in one request to the main process
+            let content = await host.list(tcwd).catch(err => {
                 console.warn(err);
                 if (this._noTracking === true && this.dirpath) { // #262
                     this.setFailedState();
@@ -181,14 +240,10 @@ class FilesystemDisplay {
 
             this.reCalculateDiskUsage(tcwd);
 
-            // Stat every entry and wait for all of them, so the listing is complete and
-            // independent of the order in which lstat calls finish
-            let entries = await Promise.all(content.map(async file => {
-                let fstat = await this._asyncFSwrapper.lstat(path.join(tcwd, file)).catch(e => {
-                    if (!e.message.includes("EPERM") && !e.message.includes("EBUSY") && !e.message.includes("ENOENT")) {
-                        console.warn(e);
-                    }
-                });
+            let entries = content.map(stat => {
+                const file = stat.name;
+                // Entries the system would not describe (EPERM, EBUSY, ...) are shown as system files
+                const fstat = stat.error ? undefined : stat;
 
                 let e = {
                     name: file,
@@ -199,21 +254,21 @@ class FilesystemDisplay {
                 };
 
                 if (typeof fstat !== "undefined") {
-                    e.lastAccessed = fstat.mtime.getTime();
+                    e.lastAccessed = fstat.mtimeMs;
 
-                    if (fstat.isDirectory()) {
+                    if (fstat.dir) {
                         e.category = "dir";
                         e.type = "dir";
                     }
                     if (e.category === "dir" && tcwd === settingsDir && file === "themes") e.type="edex-themesDir";
                     if (e.category === "dir" && tcwd === settingsDir && file === "keyboards") e.type = "edex-kblayoutsDir";
 
-                    if (fstat.isSymbolicLink()) {
+                    if (fstat.symlink) {
                         e.category = "symlink";
                         e.type = "symlink";
                     }
 
-                    if (fstat.isFile()) {
+                    if (fstat.file) {
                         e.category = "file";
                         e.type = "file";
                         e.size = fstat.size;
@@ -231,7 +286,7 @@ class FilesystemDisplay {
                 if (file.startsWith(".")) e.hidden = true;
 
                 return e;
-            }));
+            });
             this.cwd = entries;
 
             if (this.failed) return false;
@@ -264,13 +319,45 @@ class FilesystemDisplay {
             this._reading = false;
         };
 
+        this.readRemote = async dir => {
+            const remote = this.remote;
+            const title = document.querySelector("section#filesystem > h3.title > p:first-of-type");
+            title.innerText = `${_t("fs.title")} - SFTP // ${remote.label}`;
+            document.getElementById("fs_disp_title_dir").innerText = dir;
+            let list;
+            try {
+                list = await window.exdex.sftp.list(remote.sessionId, dir);
+            } catch (e) {
+                if (this.remote === remote) this.setRemoteMessage(e.message);
+                return false;
+            }
+            if (this.remote !== remote) return false;   // the focus moved meanwhile
+            const ordering = { dir: 0, symlink: 1, file: 2, other: 3 };
+            this.cwd = list.map(f => ({
+                name: f.name,
+                path: f.path,
+                type: f.type === "symlink" && f.target === "dir" ? "remoteLinkDir" : f.type,
+                category: f.type,
+                size: f.type === "file" ? f.size : undefined,
+                lastAccessed: f.mtimeMs,
+                hidden: f.name.startsWith(".")
+            })).sort((a, b) => ordering[a.category] - ordering[b.category] || a.name.localeCompare(b.name));
+            if (dir !== "/") this.cwd.unshift({ name: _t("fs.goUp"), type: "up" });
+            this.dirpath = dir;
+            this.render(this.cwd);
+            window.exdex.sftp.disk(remote.sessionId, dir).then(usage => {
+                if (this.remote !== remote) return;
+                this.renderDiskUsage(usage ? { mount: dir, use: usage.use, size: usage.size, used: usage.used } : { mount: dir, use: NaN });
+            }).catch(() => {});
+        };
+
         this.readDevices = async () => {
             if (this.failed === true) return false;
 
             let blocks = await window.si.blockDevices();
             let devices = [];
             blocks.forEach(block => {
-                if (fs.existsSync(block.mount)) {
+                if (block.mount && host.fs.existsSync(block.mount)) {
                     let type = (block.type === "rom") ? "rom" : "disk";
                     if (block.removable && block.type !== "rom") {
                         type = "usb";
@@ -324,9 +411,11 @@ class FilesystemDisplay {
             };
             // Ctrl+click opens the entry with the system handler, Shift+click types its path
             const withModifiers = (entryPath, action) => () => {
-                if (window.keyboard.container.dataset.isCtrlOn == "true") {
-                    electron.shell.openPath(entryPath);
-                    electronWin.minimize();
+                if (window.keyboard.container.dataset.isCtrlOn == "true" && this.remote) {
+                    window.exdex.transfers.download(this.remote.sessionId, [entryPath]);
+                } else if (window.keyboard.container.dataset.isCtrlOn == "true") {
+                    host.openPath(entryPath);
+                    host.window.minimize();
                 } else if (window.keyboard.container.dataset.isShiftOn == "true") {
                     typeInTerminal(window._shellQuote(entryPath), false);
                 } else {
@@ -371,6 +460,22 @@ class FilesystemDisplay {
 
                 if (e.type === "file") {
                     action = () => window.fsDisp.openFile(blockIndex);
+                }
+
+                // Server files: folders are opened in the panel (or with cd when the panel
+                // follows the shell), files are edited or downloaded
+                if (this.remote) {
+                    const follow = this.remoteFollows;
+                    const posix = require("path").posix;
+                    if (e.type === "dir" || e.type === "remoteLinkDir") {
+                        action = follow ? () => typeInTerminal(window._shellCd(e.path), true) : () => window.fsDisp.readFS(e.path);
+                    } else if (e.type === "up") {
+                        action = follow ? () => typeInTerminal("cd ..", true) : () => window.fsDisp.readFS(posix.dirname(this.dirpath));
+                    } else if (e.type === "file") {
+                        action = () => window.fsDisp.openFile(blockIndex);
+                    } else {
+                        action = null;
+                    }
                 }
 
                 if (e.type === "system") {
@@ -472,7 +577,7 @@ class FilesystemDisplay {
                 e.type = type;
 
                 // Handle displayable media
-                if (e.type === 'video' || e.type === 'audio' || e.type === 'image') {
+                if ((e.type === 'video' || e.type === 'audio' || e.type === 'image') && !this.remote) {
                     this.cwd[blockIndex].type = e.type;
                     action = () => window.fsDisp.openMedia(blockIndex);
                 }
@@ -503,13 +608,22 @@ class FilesystemDisplay {
                     let handler = (useModifiers && e.path) ? withModifiers(e.path, action) : action;
                     entry.addEventListener("click", handler);
                 }
+                // Server files: right-click for download, rename, delete, permissions
+                if (this.remote && e.path && e.type !== "up") {
+                    const entryInfo = this.cwd[blockIndex];
+                    entry.addEventListener("contextmenu", ev => {
+                        ev.preventDefault();
+                        this.remoteActions(entryInfo);
+                    });
+                }
                 this.filesContainer.appendChild(entry);
             });
 
             if (this.filesContainer.getAttribute("class").endsWith("disks")) {
-                document.getElementById("fs_space_bar").setAttribute("onclick", "window.fsDisp.render(window.fsDisp.cwd)");
+                // In the disk view, clicking the space bar goes back to the folder
+                this._diskView = true;
             } else {
-                document.getElementById("fs_space_bar").setAttribute("onclick", "");
+                this._diskView = false;
             }
 
             // Render animation
@@ -546,7 +660,7 @@ class FilesystemDisplay {
         };
 
         this.renderDiskUsage = async fsBlock => {
-            if (document.getElementById("fs_space_bar").getAttribute("onclick") !== "" || fsBlock === null) return;
+            if (this._diskView || fsBlock === null) return;
 
             let splitter = (process.platform === "win32") ? "\\" : "/";
             let displayMount = (fsBlock.mount.length < 18) ? fsBlock.mount : "..."+splitter+fsBlock.mount.split(splitter).pop();
@@ -555,8 +669,8 @@ class FilesystemDisplay {
             if (!isNaN(fsBlock.use)) {
                 this.space_bar.text.innerHTML = _t("fs.usage", { mount: `<strong>${window._escapeHtml(displayMount)}</strong>`, percent: `<strong>${Math.round(fsBlock.use)}%</strong>` });
                 this.space_bar.bar.value = Math.round(fsBlock.use);
-            } else if (!isNaN((fsBlock.size / fsBlock.used) * 100)) {
-                let usage = Math.round((fsBlock.size / fsBlock.used) * 100);
+            } else if (fsBlock.size > 0 && Number.isFinite(fsBlock.used)) {
+                let usage = Math.round(fsBlock.used / fsBlock.size * 100);
 
                 this.space_bar.text.innerHTML = _t("fs.usage", { mount: `<strong>${window._escapeHtml(displayMount)}</strong>`, percent: `<strong>${usage}%</strong>` });
                 this.space_bar.bar.value = usage;
@@ -581,6 +695,7 @@ class FilesystemDisplay {
                 block = this.cwd[name];
                 name = block.name;
             }
+            if (this.remote) return this.openRemoteFile(block);
 
             let mime = require("mime-types");
 
@@ -633,7 +748,7 @@ class FilesystemDisplay {
                     break;
                 default:
                     if (mime.charset(filetype) === "UTF-8") {
-                        fs.readFile(block.path, 'utf-8', (err, data) => {
+                        host.openForEdit(block.path).then(data => [null, data], err => [err]).then(([err, data]) => {
                             if (err) {
                                 new Modal({
                                     type: "info",
@@ -654,7 +769,7 @@ class FilesystemDisplay {
                                     title: _escapeHtml(name),
                                     html: `<textarea id="fileEdit" rows="40" cols="150" spellcheck="false">${window._escapeHtml(data)}</textarea><p id="fedit-status"></p>`,
                                     buttons: [
-                                        {label:_t("button.saveToDisk"),action:`window.writeFile(window.fsDisp._editTargets[${target}])`}
+                                        {label:_t("button.saveToDisk"),action: () => window.writeFile(window.fsDisp._editTargets[target])}
                                     ]
                                 }, () => {
                                     window.keyboard.attach();
@@ -666,6 +781,94 @@ class FilesystemDisplay {
                 }
             }
         };
+
+        // A server file: text files open in the editor and are saved back over SFTP; other
+        // files are downloaded to the downloads folder
+        this.openRemoteFile = async block => {
+            const remote = this.remote;
+            const mime = require("mime-types");
+            const filetype = mime.lookup(block.name) || "";
+            const looksText = !filetype || mime.charset(filetype) === "UTF-8" || /json|xml|yaml|x-sh|javascript|toml/.test(filetype);
+            if (!looksText) {
+                window.exdex.transfers.download(remote.sessionId, [block.path]);
+                return;
+            }
+            let text;
+            try {
+                text = await window.exdex.sftp.read(remote.sessionId, block.path);
+            } catch (e) {
+                new Modal({ type: "warning", title: _t("fs.loadFailed", { path: window._escapeHtml(block.path) }), message: window._escapeHtml(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")) });
+                return;
+            }
+            const saveRemote = async () => {
+                const status = document.getElementById("fedit-status");
+                try {
+                    await window.exdex.sftp.write(remote.sessionId, block.path, document.getElementById("fileEdit").value);
+                    if (status) status.innerHTML = `<i>${_t("editor.saved")}</i>`;
+                } catch (e) {
+                    if (status) status.innerHTML = `<i>${_t("editor.saveFailed")}</i>`;
+                    new Modal({ type: "warning", title: _t("editor.saveFailedTitle"), message: window._escapeHtml(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")) });
+                }
+            };
+            window.keyboard.detach();
+            new Modal({
+                type: "custom",
+                title: `${_escapeHtml(block.name)} <i>(${_escapeHtml(remote.label)})</i>`,
+                html: `<textarea id="fileEdit" rows="40" cols="150" spellcheck="false">${window._escapeHtml(text)}</textarea><p id="fedit-status"></p>`,
+                buttons: [{ label: _t("button.saveToDisk"), action: () => saveRemote() }]
+            }, () => {
+                window.keyboard.attach();
+                window.term[window.currentTerm].term.focus();
+            });
+        };
+
+        // Operations on a server file or folder (right-click in the panel)
+        this.remoteActions = entry => {
+            const remote = this.remote;
+            const posix = require("path").posix;
+            const fail = e => new Modal({ type: "warning", title: _t("fs.actionFailed"), message: window._escapeHtml(String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, "")) });
+            const refresh = () => this.readFS(this.dirpath);
+            window.keyboard.detach();
+            const runAction = async act => {
+                const value = document.getElementById("fs_action_value").value.trim();
+                try {
+                    if (act === "download") await window.exdex.transfers.download(remote.sessionId, [entry.path]);
+                    if (act === "rename" && value && value !== entry.name) await window.exdex.sftp.rename(remote.sessionId, entry.path, posix.join(this.dirpath, value));
+                    if (act === "chmod" && /^[0-7]{3,4}$/.test(value)) await window.exdex.sftp.chmod(remote.sessionId, entry.path, parseInt(value, 8));
+                    if (act === "mkdir" && value) await window.exdex.sftp.mkdir(remote.sessionId, posix.join(this.dirpath, value));
+                    if (act === "delete") await window.exdex.sftp.remove(remote.sessionId, entry.path);
+                } catch (e) {
+                    fail(e);
+                }
+                modal.close();
+                refresh();
+            };
+            const isFile = entry.category === "file";
+            const modal = new Modal({
+                type: "custom",
+                title: `${window._escapeHtml(entry.name)} <i>(${window._escapeHtml(remote.label)})</i>`,
+                html: `<h5>${_t("fs.actionHint")}</h5><input id="fs_action_value" type="text" spellcheck="false" value="${window._escapeHtml(entry.name)}">`,
+                buttons: [
+                    ...(isFile ? [{ label: _t("fs.download"), action: () => runAction('download') }] : []),
+                    { label: _t("fs.rename"), action: () => runAction('rename') },
+                    { label: _t("fs.chmod"), action: () => runAction('chmod') },
+                    { label: _t("fs.mkdir"), action: () => runAction('mkdir') },
+                    { label: _t("fs.delete"), action: () => runAction('delete') }
+                ]
+            }, () => window.keyboard.attach());
+            document.getElementById("fs_action_value").addEventListener("keydown", ev => ev.stopPropagation());
+        };
+
+        // Files dropped on the panel while it shows a server are uploaded to its directory
+        container.addEventListener("dragover", e => {
+            if (this.remote) e.preventDefault();
+        });
+        container.addEventListener("drop", e => {
+            if (!this.remote) return;
+            e.preventDefault();
+            const files = Array.from(e.dataTransfer.files).map(f => host.pathForFile(f)).filter(Boolean);
+            if (files.length) window.exdex.transfers.upload(this.remote.sessionId, files, this.dirpath);
+        });
 
         this.openMedia = (name, path, type) => {
             let block, html;
@@ -679,7 +882,7 @@ class FilesystemDisplay {
 
             switch (type || block.type) {
                 case "image":
-                    html = `<img class="fsDisp_mediaDisp" src="${window._encodePathURI(path || block.path)}" ondragstart="return false;">`;
+                    html = `<img class="fsDisp_mediaDisp" src="${window._encodePathURI(path || block.path)}" draggable="false">`;
                     break;
                 case "audio":
                     html = `<div>

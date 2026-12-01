@@ -1,7 +1,5 @@
-// Disable eval()
-window.eval = global.eval = function () {
-    throw new Error("eval() is disabled for security reasons.");
-};
+// eval() and new Function() are blocked by the page's Content Security Policy (ui.html),
+// which has no 'unsafe-eval'
 // Security helper :)
 window._escapeHtml = text => {
     let map = {
@@ -71,35 +69,22 @@ window.onerror = (msg, path, line, col, error) => {
     document.getElementById("boot_screen").innerHTML += `${error} :  ${msg}<br/>==> at ${path}  ${line}:${col}`;
 };
 
-const path = require("path");
-const fs = require("fs");
-const electron = require("electron");
-const remote = require("@electron/remote");
-const ipc = electron.ipcRenderer;
-
-const settingsDir = remote.app.getPath("userData");
-const themesDir = path.join(settingsDir, "themes");
-const keyboardsDir = path.join(settingsDir, "keyboards");
-const fontsDir = path.join(settingsDir, "fonts");
-const settingsFile = path.join(settingsDir, "settings.json");
-const shortcutsFile = path.join(settingsDir, "shortcuts.json");
-const lastWindowStateFile = path.join(settingsDir, "lastWindowState.json");
+// path, fs, ipc, host, the settings folders and files: renderer/shims/inject.js
 
 // Load config
-window.settings = require(settingsFile);
-window.shortcuts = require(shortcutsFile);
-window.lastWindowState = require(lastWindowStateFile);
+window.settings = host.readJson(settingsFile);
+window.shortcuts = host.readJson(shortcutsFile);
+window.lastWindowState = host.readJson(lastWindowStateFile);
 
 // Interface language: the "language" setting, or the system language when it is "auto"
-const i18n = require(path.join(__dirname, "i18n"));
-window._t = i18n.translator(i18n.pickLanguage(window.settings.language, remote.app.getLocale()));
+window._t = i18n.translator(i18n.pickLanguage(window.settings.language, host.info.locale));
 const _t = window._t;
 document.documentElement.lang = _t.language;
 // Text shown by CSS rules
 document.documentElement.style.setProperty("--text_dotfiles_hidden", JSON.stringify(_t("fs.dotfilesHidden") + " - "));
 
 // Load CLI parameters
-const args = ipc.invoke("get-cli-args").then(args => {
+const args = host.cliArgs().then(args => {
     console.log(args);
     if (args.includes("--nointro")) {
         window.settings.nointroOverride = true;
@@ -118,10 +103,8 @@ ipc.once("getThemeOverride", (e, theme) => {
     if (theme !== null) {
         window.settings.theme = theme;
         window.settings.nointroOverride = true;
-        _loadTheme(require(path.join(themesDir, window.settings.theme + ".json")));
-    } else {
-        _loadTheme(require(path.join(themesDir, window.settings.theme + ".json")));
     }
+    _loadTheme(host.readJson(path.join(themesDir, window.settings.theme + ".json")));
 });
 ipc.send("getThemeOverride");
 // Same for keyboard override/hotswitch
@@ -311,28 +294,18 @@ function initSystemInformationProxy() {
             };
         }
     });
+
+    // While an SSH pane has the focus, the HUD shows its server (renderer/hud/hud-router.js)
+    const { HudRouter } = require("./renderer/hud/hud-router.js");
+    window.hud = new HudRouter(window.si);
 }
 
 // Init audio
 window.audioManager = new AudioManager();
 
 // See #223
-remote.app.focus();
+host.window.focus();
 
-function redrawTerminalCanvas(parentId) {
-    try {
-        const parent = document.getElementById(parentId);
-        if (!parent) return;
-        const canvases = parent.querySelectorAll('canvas');
-        canvases.forEach(c => {
-            const prev = c.style.visibility || '';
-            c.style.visibility = 'hidden';
-            requestAnimationFrame(() => requestAnimationFrame(() => { c.style.visibility = prev; }));
-        });
-    } catch (e) {
-        // ignore
-    }
-}
 
 let i = 0;
 if (window.settings.nointro || window.settings.nointroOverride) {
@@ -351,7 +324,7 @@ function displayLine() {
     let log = fs.readFileSync(path.join(__dirname, "assets", "misc", "boot_log.txt")).toString().split('\n');
 
     function isArchUser() {
-        return require("os").platform() === "linux"
+        return process.platform === "linux"
             && fs.existsSync("/etc/os-release")
             && fs.readFileSync("/etc/os-release").toString().includes("arch");
     }
@@ -371,7 +344,7 @@ function displayLine() {
 
     switch (true) {
         case i === 2:
-            bootScreen.innerHTML += `exDEXex Kernel version ${remote.app.getVersion()} boot at ${Date().toString()}; root:xnu-1699.22.73~1/RELEASE_X86_64`;
+            bootScreen.innerHTML += `exDEXex Kernel version ${host.info.version} boot at ${Date().toString()}; root:xnu-1699.22.73~1/RELEASE_X86_64`;
         case i === 4:
             setTimeout(displayLine, 500);
             break;
@@ -462,7 +435,7 @@ async function getDisplayName() {
         return user;
 
     try {
-        user = await require("username")();
+        user = await host.username();
     } catch (e) { }
 
     return user;
@@ -583,43 +556,36 @@ async function initUI() {
 
     await _delay(100);
 
-    // Initialize the terminal
+    // Initialize the terminal area: tabs and split panes (renderer/workspace/workspace.js)
     let shellContainer = document.getElementById("main_shell");
     shellContainer.innerHTML += `
-        <ul id="main_shell_tabs">
-            <li id="shell_tab0" onclick="window.focusShellTab(0);" class="active"><p>${_t("terminal.mainShell")}</p></li>
-            <li id="shell_tab1" onclick="window.focusShellTab(1);"><p>${_t("terminal.emptyTab")}</p></li>
-            <li id="shell_tab2" onclick="window.focusShellTab(2);"><p>${_t("terminal.emptyTab")}</p></li>
-            <li id="shell_tab3" onclick="window.focusShellTab(3);"><p>${_t("terminal.emptyTab")}</p></li>
-            <li id="shell_tab4" onclick="window.focusShellTab(4);"><p>${_t("terminal.emptyTab")}</p></li>
-        </ul>
-        <div id="main_shell_innercontainer">
-            <pre id="terminal0" class="active"></pre>
-            <pre id="terminal1"></pre>
-            <pre id="terminal2"></pre>
-            <pre id="terminal3"></pre>
-            <pre id="terminal4"></pre>
-        </div>`;
-    window.term = {
-        0: new Terminal({
-            role: "client",
-            parentId: "terminal0",
-            port: await ipc.invoke("tty-main-port")
-        })
-    };
-    window.currentTerm = 0;
-    window.term[0].onprocesschange = p => {
-        document.getElementById("shell_tab0").querySelector("p").textContent = `${_t("terminal.mainTab")} - ${p}`;
-    };
+        <ul id="main_shell_tabs"></ul>
+        <div id="broadcast_banner"></div>
+        <div id="main_shell_innercontainer"></div>`;
+    const { Workspace } = require("./renderer/workspace/workspace.js");
+    window.workspace = new Workspace({
+        tabsEl: document.getElementById("main_shell_tabs"),
+        viewEl: document.getElementById("main_shell_innercontainer")
+    });
+    // Questions of SSH connections can come as soon as the panes reconnect
+    const { SshUi } = require("./renderer/ssh-ui.js");
+    window.sshUi = new SshUi();
+    const { TransfersUi } = require("./renderer/transfers-ui.js");
+    window.transfersUi = new TransfersUi();
+    const { ToolsUi } = require("./renderer/tools-ui.js");
+    window.toolsUi = new ToolsUi();
+    const freshStart = (await window.exdex.sessions.list()).length === 0;
+    await window.workspace.restore();
+    window.applyLayoutMode(window.settings.layoutMode);
     // Prevent losing hardware keyboard focus on the terminal when using touch keyboard
     window.onmouseup = e => {
-        if (window.keyboard.linkedToTerm) window.term[window.currentTerm].term.focus();
+        if (window.keyboard.linkedToTerm && window.term[window.currentTerm]) window.term[window.currentTerm].term.focus();
     };
-    window.term[0].term.writeln("\x1b[1m" + `Welcome to exDEXex v${remote.app.getVersion()} - Electron v${process.versions.electron}` +"\x1b[0m");
+    if (freshStart) {
+        window.term[window.currentTerm].term.writeln("\x1b[1m" + `Welcome to exDEXex v${host.info.version} - Electron v${process.versions.electron}` +"\x1b[0m");
+    }
 
     await _delay(100);
-
-    redrawTerminalCanvas('terminal0');
 
     window.fsDisp = new FilesystemDisplay({
         parentId: "filesystem"
@@ -629,12 +595,9 @@ async function initUI() {
 
     document.getElementById("filesystem").setAttribute("style", "opacity: 1;");
 
-    // Resend terminal CWD to fsDisp if we're hot reloading
-    if (window.performance.navigation.type === 1) {
-        window.term[window.currentTerm].resendCWD();
-    }
-
-    window.restoreShellTabs();
+    // The file browser follows the focused pane, which exists before the browser does
+    window.fsDisp.followTab();
+    window.term[window.currentTerm].resendCWD();
 
     await _delay(200);
 
@@ -657,588 +620,33 @@ window.remakeKeyboard = layout => {
     ipc.send("setKbOverride", layout);
 };
 
-window.focusShellTab = number => {
-    window.audioManager.folder.play();
+// Tab number shortcuts (Ctrl+1..9) and older code use tab indexes
+window.focusShellTab = number => window.workspace.focusTab(number);
 
-    if (number !== window.currentTerm && window.term[number]) {
-        window.currentTerm = number;
-
-        document.querySelectorAll(`ul#main_shell_tabs > li:not(:nth-child(${number + 1}))`).forEach(e => {
-            e.setAttribute("class", "");
+window.writeFile = file => {
+    const status = () => document.getElementById("fedit-status");
+    host.writeText(file, document.getElementById("fileEdit").value).then(() => {
+        if (status()) status().innerHTML = `<i>${_t("editor.saved")}</i>`;
+    }, err => {
+        if (status()) status().innerHTML = `<i>${_t("editor.saveFailed")}</i>`;
+        const message = String(err.message).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+        new Modal({
+            type: "warning",
+            title: _t("editor.saveFailedTitle"),
+            message: window._escapeHtml(`${file}: ${message}`)
         });
-        document.getElementById("shell_tab" + number).setAttribute("class", "active");
-
-        document.querySelectorAll(`div#main_shell_innercontainer > pre:not(:nth-child(${number + 1}))`).forEach(e => {
-            e.setAttribute("class", "");
-        });
-        document.getElementById("terminal" + number).setAttribute("class", "active");
-
-        window.term[number].fit();
-        window.term[number].term.focus();
-        window.term[number].resendCWD();
-
-        window.fsDisp.followTab();
-    } else if (number > 0 && number <= 4 && window.term[number] !== null && typeof window.term[number] !== "object") {
-        window.term[number] = null;
-
-        document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.loadingTab")}</p>`;
-        ipc.invoke("ttyspawn", number).then(r => {
-            if (r.startsWith("ERROR")) {
-                document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.errorTab")}</p>`;
-                delete window.term[number];
-            } else if (r.startsWith("SUCCESS")) {
-                window.attachShellTab(number, Number(r.substr(9)));
-                setTimeout(() => {
-                    window.focusShellTab(number);
-                }, 500);
-            }
-        });
-    }
-};
-
-// Connects tab `number` to the extra terminal backend listening on `port`
-window.attachShellTab = (number, port) => {
-    window.term[number] = new Terminal({
-        role: "client",
-        parentId: "terminal" + number,
-        port
     });
-
-    window.term[number].onclose = e => {
-        delete window.term[number].onprocesschange;
-        document.getElementById("shell_tab" + number).innerHTML = `<p>${_t("terminal.emptyTab")}</p>`;
-        document.getElementById("terminal" + number).innerHTML = "";
-        window.term[number].term.dispose();
-        delete window.term[number];
-        window.useAppShortcut("PREVIOUS_TAB");
-    };
-
-    window.term[number].onprocesschange = p => {
-        document.getElementById("shell_tab" + number).querySelector("p").textContent = `#${number + 1} - ${p}`;
-    };
-
-    document.getElementById("shell_tab" + number).querySelector("p").textContent = `::${port}`;
-};
-
-// After a UI reload, reattach the extra terminals that kept running in the backend
-window.restoreShellTabs = async () => {
-    let ttys = await ipc.invoke("tty-list");
-    ttys.forEach(({port, tab}) => {
-        if (!(tab >= 1 && tab <= 4) || typeof window.term[tab] !== "undefined") return;
-        window.attachShellTab(tab, port);
-    });
-};
-
-// Settings editor
-window.openSettings = async () => {
-    if (document.getElementById("settingsEditor")) return;
-
-    // Build lists of available keyboards, themes, monitors
-    let keyboards = "", themes = "", monitors = "", ifaces = "";
-    fs.readdirSync(keyboardsDir).forEach(kb => {
-        if (!kb.endsWith(".json")) return;
-        kb = kb.replace(".json", "");
-        if (kb === window.settings.keyboard) return;
-        keyboards += `<option>${kb}</option>`;
-    });
-    fs.readdirSync(themesDir).forEach(th => {
-        if (!th.endsWith(".json")) return;
-        th = th.replace(".json", "");
-        if (th === window.settings.theme) return;
-        themes += `<option>${th}</option>`;
-    });
-    for (let i = 0; i < remote.screen.getAllDisplays().length; i++) {
-        if (i !== window.settings.monitor) monitors += `<option>${i}</option>`;
-    }
-    const currentLanguage = window.settings.language || "auto";
-    let languages = ["auto", ...i18n.LANGUAGES].map(code =>
-        `<option value="${code}"${code === currentLanguage ? " selected" : ""}>${window._escapeHtml(_t("language." + code))}</option>`
-    ).join("");
-    let nets = await window.si.networkInterfaces();
-    nets.forEach(net => {
-        if (net.iface !== window.mods.netstat.iface) ifaces += `<option>${net.iface}</option>`;
-    });
-
-    // Unlink the tactile keyboard from the terminal emulator to allow filling in the settings fields
-    window.keyboard.detach();
-
-    new Modal({
-        type: "custom",
-        title: `${_t("settings.title")} <i>(v${remote.app.getVersion()})</i>`,
-        html: `<table id="settingsEditor">
-                    <tr>
-                        <th>${_t("settings.headerKey")}</th>
-                        <th>${_t("settings.headerDescription")}</th>
-                        <th>${_t("settings.headerValue")}</th>
-                    </tr>
-                    <tr>
-                        <td>shell</td>
-                        <td>${_t("settings.shell")}</td>
-                        <td><input type="text" id="settingsEditor-shell" value="${window._escapeHtml(String(window.settings.shell))}"></td>
-                    </tr>
-                    <tr>
-                        <td>shellArgs</td>
-                        <td>${_t("settings.shellArgs")}</td>
-                        <td><input type="text" id="settingsEditor-shellArgs" value="${window._escapeHtml(String(window.settings.shellArgs || ''))}"></td>
-                    </tr>
-                    <tr>
-                        <td>cwd</td>
-                        <td>${_t("settings.cwd")}</td>
-                        <td><input type="text" id="settingsEditor-cwd" value="${window._escapeHtml(String(window.settings.cwd))}"></td>
-                    </tr>
-                    <tr>
-                        <td>env</td>
-                        <td>${_t("settings.env")}</td>
-                        <td><input type="text" id="settingsEditor-env" value="${(window.settings.env && typeof window.settings.env === "object") ? window._escapeHtml(JSON.stringify(window.settings.env)) : ""}" placeholder='{"NAME": "value"}'></td>
-                    </tr>
-                    <tr>
-                        <td>username</td>
-                        <td>${_t("settings.username")}</td>
-                        <td><input type="text" id="settingsEditor-username" value="${window._escapeHtml(String(window.settings.username))}"></td>
-                    </tr>
-                    <tr>
-                        <td>keyboard</td>
-                        <td>${_t("settings.keyboard")}</td>
-                        <td><select id="settingsEditor-keyboard">
-                            <option>${window.settings.keyboard}</option>
-                            ${keyboards}
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>theme</td>
-                        <td>${_t("settings.theme")}</td>
-                        <td><select id="settingsEditor-theme">
-                            <option>${window.settings.theme}</option>
-                            ${themes}
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>language</td>
-                        <td>${_t("settings.language")}</td>
-                        <td><select id="settingsEditor-language">
-                            ${languages}
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>termFontSize</td>
-                        <td>${_t("settings.termFontSize")}</td>
-                        <td><input type="number" id="settingsEditor-termFontSize" value="${window.settings.termFontSize}"></td>
-                    </tr>
-                    <tr>
-                        <td>audio</td>
-                        <td>${_t("settings.audio")}</td>
-                        <td><select id="settingsEditor-audio">
-                            <option>${window.settings.audio}</option>
-                            <option>${!window.settings.audio}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>audioVolume</td>
-                        <td>${_t("settings.audioVolume")}</td>
-                        <td><input type="number" id="settingsEditor-audioVolume" value="${window.settings.audioVolume || '1.0'}"></td>
-                    </tr>
-                    <tr>
-                        <td>disableFeedbackAudio</td>
-                        <td>${_t("settings.disableFeedbackAudio")}</td>
-                        <td><select id="settingsEditor-disableFeedbackAudio">
-                            <option>${window.settings.disableFeedbackAudio}</option>
-                            <option>${!window.settings.disableFeedbackAudio}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>port</td>
-                        <td>${_t("settings.port")}</td>
-                        <td><input type="number" id="settingsEditor-port" value="${window.settings.port}"></td>
-                    </tr>
-                    <tr>
-                        <td>pingAddr</td>
-                        <td>${_t("settings.pingAddr")}</td>
-                        <td><input type="text" id="settingsEditor-pingAddr" value="${window._escapeHtml(String(window.settings.pingAddr || "1.1.1.1"))}"></td>
-                    </tr>
-                    <tr>
-                        <td>clockHours</td>
-                        <td>${_t("settings.clockHours")}</td>
-                        <td><select id="settingsEditor-clockHours">
-                            <option>${(window.settings.clockHours === 12) ? "12" : "24"}</option>
-                            <option>${(window.settings.clockHours === 12) ? "24" : "12"}</option>
-                        </select></td>
-                    <tr>
-                        <td>monitor</td>
-                        <td>${_t("settings.monitor")}</td>
-                        <td><select id="settingsEditor-monitor">
-                            ${(typeof window.settings.monitor !== "undefined") ? "<option>" + window.settings.monitor + "</option>" : ""}
-                            ${monitors}
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>nointro</td>
-                        <td>${_t("settings.nointro")}${(window.settings.nointroOverride) ? " " + _t("settings.cliOverride") : ""}</td>
-                        <td><select id="settingsEditor-nointro">
-                            <option>${window.settings.nointro}</option>
-                            <option>${!window.settings.nointro}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>nocursor</td>
-                        <td>${_t("settings.nocursor")}${(window.settings.nocursorOverride) ? " " + _t("settings.cliOverride") : ""}</td>
-                        <td><select id="settingsEditor-nocursor">
-                            <option>${window.settings.nocursor}</option>
-                            <option>${!window.settings.nocursor}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>iface</td>
-                        <td>${_t("settings.iface")}</td>
-                        <td><select id="settingsEditor-iface">
-                            <option>${window.mods.netstat.iface}</option>
-                            ${ifaces}
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>allowWindowed</td>
-                        <td>${_t("settings.allowWindowed")}</td>
-                        <td><select id="settingsEditor-allowWindowed">
-                            <option>${window.settings.allowWindowed}</option>
-                            <option>${!window.settings.allowWindowed}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>keepGeometry</td>
-                        <td>${_t("settings.keepGeometry")}</td>
-                        <td><select id="settingsEditor-keepGeometry">
-                            <option>${(window.settings.keepGeometry === false) ? 'false' : 'true'}</option>
-                            <option>${(window.settings.keepGeometry === false) ? 'true' : 'false'}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>excludeThreadsFromToplist</td>
-                        <td>${_t("settings.excludeThreadsFromToplist")}</td>
-                        <td><select id="settingsEditor-excludeThreadsFromToplist">
-                            <option>${window.settings.excludeThreadsFromToplist}</option>
-                            <option>${!window.settings.excludeThreadsFromToplist}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>hideDotfiles</td>
-                        <td>${_t("settings.hideDotfiles")}</td>
-                        <td><select id="settingsEditor-hideDotfiles">
-                            <option>${window.settings.hideDotfiles}</option>
-                            <option>${!window.settings.hideDotfiles}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>fsListView</td>
-                        <td>${_t("settings.fsListView")}</td>
-                        <td><select id="settingsEditor-fsListView">
-                            <option>${window.settings.fsListView}</option>
-                            <option>${!window.settings.fsListView}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>experimentalGlobeFeatures</td>
-                        <td>${_t("settings.experimentalGlobeFeatures")}</td>
-                        <td><select id="settingsEditor-experimentalGlobeFeatures">
-                            <option>${window.settings.experimentalGlobeFeatures}</option>
-                            <option>${!window.settings.experimentalGlobeFeatures}</option>
-                        </select></td>
-                    </tr>
-                    <tr>
-                        <td>experimentalFeatures</td>
-                        <td>${_t("settings.experimentalFeatures")}</td>
-                        <td><select id="settingsEditor-experimentalFeatures">
-                            <option>${window.settings.experimentalFeatures}</option>
-                            <option>${!window.settings.experimentalFeatures}</option>
-                        </select></td>
-                    </tr>
-                </table>
-                <h6 id="settingsEditorStatus">${_t("settings.statusLoaded")}</h6>
-                <br>`,
-        buttons: [
-            { label: _t("settings.openExternal"), action: `electron.shell.openPath('${settingsFile}');electronWin.minimize();` },
-            { label: _t("button.saveToDisk"), action: "window.writeSettingsFile()" },
-            { label: _t("button.reloadUi"), action: "window.location.reload(true);" },
-            { label: _t("button.restart"), action: "remote.app.relaunch();remote.app.quit();" },
-            { label: _t("update.check"), action: "if (window.updateCheck) window.updateCheck.run(true);" }
-        ]
-    }, () => {
-        // Link the keyboard back to the terminal
-        window.keyboard.attach();
-
-        // Focus back on the term
-        window.term[window.currentTerm].term.focus();
-    });
-};
-
-window.writeFile = (path) => {
-    fs.writeFile(path, document.getElementById("fileEdit").value, "utf-8", () => {
-        document.getElementById("fedit-status").innerHTML = `<i>${_t("editor.saved")}</i>`;
-    });
-};
-
-window.writeSettingsFile = () => {
-    // env is edited as a JSON object
-    let env;
-    let envText = document.getElementById("settingsEditor-env").value.trim();
-    if (envText !== "") {
-        try {
-            env = JSON.parse(envText);
-            if (env === null || typeof env !== "object" || Array.isArray(env)) throw new Error("not an object");
-        } catch(e) {
-            document.getElementById("settingsEditorStatus").innerText = _t("settings.envInvalid");
-            return;
-        }
-    }
-
-    // Settings that have no field in the editor (e.g. windowWidth, openDevTools) are kept
-    window.settings = Object.assign({}, window.settings, {
-        shell: document.getElementById("settingsEditor-shell").value,
-        shellArgs: document.getElementById("settingsEditor-shellArgs").value,
-        cwd: document.getElementById("settingsEditor-cwd").value,
-        env,
-        username: document.getElementById("settingsEditor-username").value,
-        keyboard: document.getElementById("settingsEditor-keyboard").value,
-        theme: document.getElementById("settingsEditor-theme").value,
-        language: document.getElementById("settingsEditor-language").value,
-        termFontSize: Number(document.getElementById("settingsEditor-termFontSize").value),
-        audio: (document.getElementById("settingsEditor-audio").value === "true"),
-        audioVolume: Number(document.getElementById("settingsEditor-audioVolume").value),
-        disableFeedbackAudio: (document.getElementById("settingsEditor-disableFeedbackAudio").value === "true"),
-        pingAddr: document.getElementById("settingsEditor-pingAddr").value,
-        clockHours: Number(document.getElementById("settingsEditor-clockHours").value),
-        port: Number(document.getElementById("settingsEditor-port").value),
-        monitor: Number(document.getElementById("settingsEditor-monitor").value),
-        nointro: (document.getElementById("settingsEditor-nointro").value === "true"),
-        nocursor: (document.getElementById("settingsEditor-nocursor").value === "true"),
-        iface: document.getElementById("settingsEditor-iface").value,
-        allowWindowed: (document.getElementById("settingsEditor-allowWindowed").value === "true"),
-        forceFullscreen: window.settings.forceFullscreen,
-        keepGeometry: (document.getElementById("settingsEditor-keepGeometry").value === "true"),
-        excludeThreadsFromToplist: (document.getElementById("settingsEditor-excludeThreadsFromToplist").value === "true"),
-        hideDotfiles: (document.getElementById("settingsEditor-hideDotfiles").value === "true"),
-        fsListView: (document.getElementById("settingsEditor-fsListView").value === "true"),
-        experimentalGlobeFeatures: (document.getElementById("settingsEditor-experimentalGlobeFeatures").value === "true"),
-        experimentalFeatures: (document.getElementById("settingsEditor-experimentalFeatures").value === "true")
-    });
-
-    Object.keys(window.settings).forEach(key => {
-        if (window.settings[key] === "undefined" || typeof window.settings[key] === "undefined") {
-            delete window.settings[key];
-        }
-    });
-
-    fs.writeFileSync(settingsFile, JSON.stringify(window.settings, "", 4));
-    document.getElementById("settingsEditorStatus").innerText = _t("settings.statusSaved", { time: new Date().toLocaleTimeString(_t.locale) });
 };
 
 window.toggleFullScreen = () => {
-    let useFullscreen = (electronWin.isFullScreen() ? false : true);
-    electronWin.setFullScreen(useFullscreen);
+    let useFullscreen = !host.window.isFullScreen();
+    host.window.setFullScreen(useFullscreen);
 
     //Update settings
     window.lastWindowState["useFullscreen"] = useFullscreen;
 
     fs.writeFileSync(lastWindowStateFile, JSON.stringify(window.lastWindowState, "", 4));
 };
-
-// Display available keyboard shortcuts and custom shortcuts helper
-window.openShortcutsHelp = () => {
-    if (document.getElementById("settingsEditor")) return;
-
-
-    let appList = "";
-    window.shortcuts.filter(e => e.type === "app").forEach(cut => {
-        let action = (cut.action.startsWith("TAB_")) ? "TAB_X" : cut.action;
-
-        appList += `<tr>
-                        <td>${(cut.enabled) ? _t("shortcuts.yes") : _t("shortcuts.no")}</td>
-                        <td><input disabled type="text" maxlength=25 value="${cut.trigger}"></td>
-                        <td>${_t.has("shortcuts.action." + action) ? _t("shortcuts.action." + action) : window._escapeHtml(action)}</td>
-                    </tr>`;
-    });
-
-    let customList = "";
-    window.shortcuts.filter(e => e.type === "shell").forEach(cut => {
-        customList += `<tr>
-                            <td>${(cut.enabled) ? _t("shortcuts.yes") : _t("shortcuts.no")}</td>
-                            <td><input disabled type="text" maxlength=25 value="${cut.trigger}"></td>
-                            <td>
-                                <input disabled type="text" placeholder="${_t("shortcuts.commandPlaceholder")}" value="${cut.action}">
-                                <input disabled type="checkbox" name="shortcutsHelpNew_Enter" ${(cut.linebreak) ? 'checked' : ''}>
-                                <label for="shortcutsHelpNew_Enter">${_t("shortcuts.enter")}</label>
-                            </td>
-                        </tr>`;
-    });
-
-    window.keyboard.detach();
-    new Modal({
-        type: "custom",
-        title: `${_t("shortcuts.title")} <i>(v${remote.app.getVersion()})</i>`,
-        html: `<h5>${_t("shortcuts.intro")}</h5>
-                <details open id="shortcutsHelpAccordeon1">
-                    <summary>${_t("shortcuts.appSection")}</summary>
-                    <table class="shortcutsHelp">
-                        <tr>
-                            <th>${_t("shortcuts.headerEnabled")}</th>
-                            <th>${_t("shortcuts.headerTrigger")}</th>
-                            <th>${_t("shortcuts.headerAction")}</th>
-                        </tr>
-                        ${appList}
-                    </table>
-                </details>
-                <br>
-                <details id="shortcutsHelpAccordeon2">
-                    <summary>${_t("shortcuts.shellSection")}</summary>
-                    <table class="shortcutsHelp">
-                        <tr>
-                            <th>${_t("shortcuts.headerEnabled")}</th>
-                            <th>${_t("shortcuts.headerTrigger")}</th>
-                            <th>${_t("shortcuts.headerCommand")}</th>
-                        <tr>
-                       ${customList}
-                    </table>
-                </details>
-                <br>`,
-        buttons: [
-            { label: _t("shortcuts.openFile"), action: `electron.shell.openPath('${shortcutsFile}');electronWin.minimize();` },
-            { label: _t("button.reloadUi"), action: "window.location.reload(true);" },
-        ]
-    }, () => {
-        window.keyboard.attach();
-        window.term[window.currentTerm].term.focus();
-    });
-
-    let wrap1 = document.getElementById('shortcutsHelpAccordeon1');
-    let wrap2 = document.getElementById('shortcutsHelpAccordeon2');
-
-    wrap1.addEventListener('toggle', e => {
-        wrap2.open = !wrap1.open;
-    });
-
-    wrap2.addEventListener('toggle', e => {
-        wrap1.open = !wrap2.open;
-    });
-};
-
-window.useAppShortcut = action => {
-    switch (action) {
-        case "COPY":
-            window.term[window.currentTerm].clipboard.copy();
-            return true;
-        case "PASTE":
-            window.term[window.currentTerm].clipboard.paste();
-            return true;
-        case "NEXT_TAB":
-            if (window.term[window.currentTerm + 1]) {
-                window.focusShellTab(window.currentTerm + 1);
-            } else if (window.term[window.currentTerm + 2]) {
-                window.focusShellTab(window.currentTerm + 2);
-            } else if (window.term[window.currentTerm + 3]) {
-                window.focusShellTab(window.currentTerm + 3);
-            } else if (window.term[window.currentTerm + 4]) {
-                window.focusShellTab(window.currentTerm + 4);
-            } else {
-                window.focusShellTab(0);
-            }
-            return true;
-        case "PREVIOUS_TAB":
-            let i = window.currentTerm || 4;
-            if (window.term[i] && i !== window.currentTerm) {
-                window.focusShellTab(i);
-            } else if (window.term[i - 1]) {
-                window.focusShellTab(i - 1);
-            } else if (window.term[i - 2]) {
-                window.focusShellTab(i - 2);
-            } else if (window.term[i - 3]) {
-                window.focusShellTab(i - 3);
-            } else if (window.term[i - 4]) {
-                window.focusShellTab(i - 4);
-            }
-            return true;
-        case "TAB_1":
-            window.focusShellTab(0);
-            return true;
-        case "TAB_2":
-            window.focusShellTab(1);
-            return true;
-        case "TAB_3":
-            window.focusShellTab(2);
-            return true;
-        case "TAB_4":
-            window.focusShellTab(3);
-            return true;
-        case "TAB_5":
-            window.focusShellTab(4);
-            return true;
-        case "SETTINGS":
-            window.openSettings();
-            return true;
-        case "SHORTCUTS":
-            window.openShortcutsHelp();
-            return true;
-        case "FUZZY_SEARCH":
-            window.activeFuzzyFinder = new FuzzyFinder();
-            return true;
-        case "FS_LIST_VIEW":
-            window.fsDisp.toggleListview();
-            return true;
-        case "FS_DOTFILES":
-            window.fsDisp.toggleHidedotfiles();
-            return true;
-        case "KB_PASSMODE":
-            window.keyboard.togglePasswordMode();
-            return true;
-        case "DEV_DEBUG":
-            remote.getCurrentWindow().webContents.toggleDevTools();
-            return true;
-        case "DEV_RELOAD":
-            window.location.reload(true);
-            return true;
-        default:
-            console.warn(`Unknown "${action}" app shortcut action`);
-            return false;
-    }
-};
-
-// Global keyboard shortcuts
-const globalShortcut = remote.globalShortcut;
-globalShortcut.unregisterAll();
-
-window.registerKeyboardShortcuts = () => {
-    window.shortcuts.forEach(cut => {
-        if (!cut.enabled) return;
-
-        if (cut.type === "app") {
-            if (cut.action === "TAB_X") {
-                for (let i = 1; i <= 5; i++) {
-                    let trigger = cut.trigger.replace("X", i);
-                    let dfn = () => { window.useAppShortcut(`TAB_${i}`) };
-                    globalShortcut.register(trigger, dfn);
-                }
-            } else {
-                globalShortcut.register(cut.trigger, () => {
-                    window.useAppShortcut(cut.action);
-                });
-            }
-        } else if (cut.type === "shell") {
-            globalShortcut.register(cut.trigger, () => {
-                let fn = (cut.linebreak) ? "writelr" : "write";
-                window.term[window.currentTerm][fn](cut.action);
-            });
-        } else {
-            console.warn(`${cut.trigger} has unknown type`);
-        }
-    });
-};
-window.registerKeyboardShortcuts();
-
-// See #361
-window.addEventListener("focus", () => {
-    window.registerKeyboardShortcuts();
-});
-
-window.addEventListener("blur", () => {
-    globalShortcut.unregisterAll();
-});
 
 // Prevent showing menu, exiting fullscreen or app with keyboard shortcuts
 document.addEventListener("keydown", e => {
@@ -1261,13 +669,13 @@ document.addEventListener("keydown", e => {
 
 // Fix #265
 window.addEventListener("keyup", e => {
-    if (require("os").platform() === "win32" && e.key === "F4" && e.altKey === true) {
-        remote.app.quit();
+    if (process.platform === "win32" && e.key === "F4" && e.altKey === true) {
+        host.window.quit();
     }
 });
 
-// Fix double-tap zoom on touchscreens
-electron.webFrame.setVisualZoomLevelLimits(1, 1);
+// Pinch zoom is turned off by the preload (preload/bridge.js). The window keeps its 16:9
+// shape in the main process (main/renderer-host.js, see #413).
 
 // Resize terminal with window
 window.onresize = () => {
@@ -1277,32 +685,3 @@ window.onresize = () => {
         }
     }
 };
-
-// See #413
-window.resizeTimeout = null;
-let electronWin = remote.getCurrentWindow();
-electronWin.on("resize", () => {
-    if (settings.keepGeometry === false) return;
-    clearTimeout(window.resizeTimeout);
-    window.resizeTimeout = setTimeout(() => {
-        let win = remote.getCurrentWindow();
-        if (win.isFullScreen()) return false;
-        if (win.isMaximized()) {
-            win.unmaximize();
-            win.setFullScreen(true);
-            return false;
-        }
-
-        let size = win.getSize();
-
-        if (size[0] >= size[1]) {
-            win.setSize(size[0], parseInt(size[0] * 9 / 16));
-        } else {
-            win.setSize(size[1], parseInt(size[1] * 9 / 16));
-        }
-    }, 100);
-});
-
-electronWin.on("leave-full-screen", () => {
-    remote.getCurrentWindow().setSize(960, 540);
-});

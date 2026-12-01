@@ -90,4 +90,4 @@ function detect({ env, config, write, onReply }) {
     });
 }
 
-module.exports = { detect, fromEnv, localeIsUtf8, CONSOLE_TERMS, QUERY_TIMEOUT_MS };
+module.exports = { detect, fromEnv, localeIsUtf8, CONSOLE_TERMS, NO_QUERY_TERMS, QUERY_TIMEOUT_MS };

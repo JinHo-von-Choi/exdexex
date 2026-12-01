@@ -24,7 +24,8 @@ It might or might not be a joke taken too seriously.
 </p>
 
 ## Features
-- Fully featured terminal emulator with tabs, colors, mouse events, and support for `curses` and `curses`-like applications.
+- Fully featured terminal emulator with tabs, split panes, colors, mouse events, and support for `curses` and `curses`-like applications.
+- SSH workbench: saved hosts, jump hosts, an SFTP file panel, port forwarding (`-L`, `-R`, `-D`) and command snippets. While an SSH pane has the focus, the system panels show that server.
 - Real-time system (CPU, RAM, swap, processes) and network (GeoIP, active connections, transfer rates) monitoring.
 - Full support for touch-enabled displays, including an on-screen keyboard.
 - Directory viewer that follows the CWD (current working directory) of the terminal.
@@ -90,10 +91,44 @@ After launching exDEXex for the first time, default configuration files will be 
 
 `settings.json`: General settings.
 `shortcuts.json`: Keyboard shortcuts.
+`hosts.json`: Saved SSH hosts and their tunnels (no passwords).
+`vault.secrets.enc`: Saved SSH passwords and key passphrases, encrypted (see [SSH workbench](#ssh-workbench)).
+`known_hosts`: Host keys you trusted in exDEXex. `~/.ssh/known_hosts` is read but never changed.
+`snippets.json`: Command snippets.
+`workspace.json`: Tabs and panes, restored at the next start.
 
 The interface is available in English and Korean. `language` in `settings.json` (also in the settings editor) chooses it: `auto` (default) follows the system language, `en` and `ko` pick one.
 
 When reporting an issue, please test to see if it also occurs after deleting this directory to have it recreated with default settings (create a backup first).
+
+## SSH workbench
+
+Default keyboard shortcuts (change them in `shortcuts.json`; `Ctrl+Shift+K` lists them all):
+
+| Shortcut | Action |
+|-|-|
+| `Ctrl+Shift+T` | New tab in the directory of the focused pane |
+| `Ctrl+Shift+D` / `Ctrl+Shift+E` | Split the pane to the right / below |
+| `Ctrl+Shift+W` | Close the focused pane |
+| `Ctrl+Shift+N` / `Ctrl+Shift+Z` | Next pane / show the pane over the whole tab |
+| `Ctrl+Shift+B` | Type into all panes of the tab at once (asks first when a host is tagged `production`) |
+| `Ctrl+Shift+M` | Screen layout: full HUD, workbench (no on-screen keyboard), zen (terminal only) |
+| `Ctrl+Shift+O` / `Ctrl+Shift+J` | Search the saved hosts and connect / host list |
+| `Ctrl+Shift+R` | Port forwarding |
+| `Ctrl+Shift+U` | Command snippets |
+| `Ctrl+Shift+G` | Search the terminal output |
+
+**Hosts.** Add hosts in the host list, or import them from `~/.ssh/config` (`Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`). exDEXex signs in with the SSH agent, key files (it asks for the passphrase) or a password. A new host key is shown with its fingerprint before you trust it; a changed key is refused until you confirm it by typing `yes`.
+
+**Saved secrets.** Passwords and passphrases you choose to remember are encrypted with AES-256-GCM. The key is protected by the system keyring (Windows, macOS, GNOME Keyring or KWallet). Where there is none, exDEXex asks for a master password once per session. **Export vault** and **Import vault** in the host list move the hosts and secrets to another computer in a `.exdexvault` file protected by a password of its own.
+
+**Files.** While an SSH pane has the focus, the file panel shows the server's files over SFTP: open a text file to edit it, right click for download, rename, permissions, new folder and delete, and drop files on the panel to upload them. The panel follows the shell's directory when the server's shell reports it. For bash, add to `~/.bashrc` on the server:
+
+```sh
+PROMPT_COMMAND='printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"'
+```
+
+**Port forwarding.** Tunnels belong to a host and start in the port forwarding window: local (`-L`), remote (`-R`) and SOCKS5 (`-D`, without authentication). They listen on `127.0.0.1` unless you choose another address and confirm it, and they keep running after the pane closes.
 
 ## Updates
 
@@ -142,6 +177,18 @@ on Windows:
 - clone the repository
 - `npm run install-windows`
 - `npm run start`
+
+The interface scripts are bundled into `src/renderer/dist/renderer.js`; `npm run start` builds the bundle first. After changing files in `src/classes`, `src/renderer` or `src/_renderer.js`, rebuild it with `node tools/build-renderer.js`. The window runs without Node.js: it reaches the system only through `src/preload/bridge.js`.
+
+#### Tests
+- Unit tests: `npm --prefix src test`
+- Integration test of a built app against two SSH servers in Docker (needs Docker and `xvfb-run`):
+
+```sh
+tests/integration/setup.sh /tmp/exdexex-it
+EXDEXEX_APP=/opt/exDEXex/exdexex EXDEXEX_IT_WORK=/tmp/exdexex-it xvfb-run -a npm run test-integration
+tests/integration/teardown.sh
+```
 
 #### Building
 Note: Due to native modules, you can only build targets for the host OS you are using.

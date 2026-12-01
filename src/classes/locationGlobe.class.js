@@ -4,8 +4,8 @@ class LocationGlobe {
 
         const path = require("path");
 
-        this._geodata = require(path.join(__dirname, "assets/misc/grid.json"));
-        require(path.join(__dirname, "assets/vendor/encom-globe.js"));
+        this._geodata = require("../assets/misc/grid.json");
+        // assets/vendor/encom-globe.js is loaded by ui.html and sets window.ENCOM
         this.ENCOM = window.ENCOM;
 
         // Create DOM and include lib

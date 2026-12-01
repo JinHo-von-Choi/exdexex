@@ -27,6 +27,8 @@ async function recursiveMinify(dirPath) {
         for (let i = 0; i < files.length; i++) {
             // Dependencies are installed after this step; skip any left from a previous build
             if (files[i] === "node_modules") continue;
+            // The window's scripts are bundled and minified by tools/build-renderer.js
+            if (dirPath.endsWith("prebuild-src") && files[i] === "renderer") continue;
             let filePath = dirPath + '/' + files[i];
             if (fs.statSync(filePath).isFile()) {
 

@@ -1,20 +1,10 @@
 const signale = require("signale");
 const {app, BrowserWindow, dialog, shell} = require("electron");
-const { enable } = require('@electron/remote/main');
 
 process.on("uncaughtException", e => {
     signale.fatal(e);
     dialog.showErrorBox("exDEXex crashed", e.message || "Cannot retrieve error message.");
-    if (tty && typeof tty.close === "function") {
-        tty.close();
-    }
-    if (extraTtys) {
-        Object.keys(extraTtys).forEach(key => {
-            if (extraTtys[key] && typeof extraTtys[key].close === "function") {
-                extraTtys[key].close();
-            }
-        });
-    }
+    if (sessions) sessions.closeAll();
     process.exit(1);
 });
 
@@ -31,8 +21,6 @@ if (!gotLock) {
 signale.time("Startup");
 
 const electron = require("electron");
-const remoteMain = require('@electron/remote/main')
-remoteMain.initialize();
 const ipc = electron.ipcMain;
 ipc.handle("get-cli-args", () => process.argv);
 const path = require("path");
@@ -40,13 +28,14 @@ const url = require("url");
 const fs = require("fs");
 const which = require("which");
 const getShellEnv = require("./shell-env.js");
-const Terminal = require("./classes/terminal.class.js").Terminal;
 
+const LOG_LEVELS = ["debug", "info", "note", "warn", "error", "success", "complete", "pending", "watch"];
 ipc.on("log", (e, type, content) => {
-    signale[type](content);
+    if (!LOG_LEVELS.includes(type)) return;
+    signale[type](String(content));
 });
 
-var win, tty, extraTtys;
+var win, sessions, rendererHost;
 const settingsFile = path.join(electron.app.getPath("userData"), "settings.json");
 const shortcutsFile = path.join(electron.app.getPath("userData"), "shortcuts.json");
 const lastWindowStateFile = path.join(electron.app.getPath("userData"), "lastWindowState.json");
@@ -57,11 +46,6 @@ const innerKblayoutsDir = path.join(__dirname, "assets/kb_layouts");
 const fontsDir = path.join(electron.app.getPath("userData"), "fonts");
 const innerFontsDir = path.join(__dirname, "assets/fonts");
 
-// Terminal backends listen from this port upwards (first free one). It is below the
-// ephemeral port ranges of Linux and Windows and away from common dev-server ports.
-// Older settings files contain the previous default 3000, which is treated as "default".
-const DEFAULT_TTY_PORT = 29300;
-const LEGACY_DEFAULT_TTY_PORT = 3000;
 
 // Bypass GPU acceleration blocklist, trading a bit of stability for a great deal of performance, mostly on Linux
 app.commandLine.appendSwitch("ignore-gpu-blocklist");
@@ -90,7 +74,6 @@ if (!fs.existsSync(settingsFile)) {
         disableFeedbackAudio: false,
         clockHours: 24,
         pingAddr: "1.1.1.1",
-        port: DEFAULT_TTY_PORT,
         nointro: false,
         nocursor: false,
         forceFullscreen: true,
@@ -106,25 +89,54 @@ if (!fs.existsSync(settingsFile)) {
     }, "", 4));
     signale.info(`Default settings written to ${settingsFile}`);
 }
-// Create default shortcuts file
+// Default shortcuts. Shortcuts added in later versions are merged into an existing
+// shortcuts.json, unless the user already uses their key for something else.
+const DEFAULT_SHORTCUTS = [
+    { type: "app", trigger: "Ctrl+Shift+C", action: "COPY", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+V", action: "PASTE", enabled: true },
+    { type: "app", trigger: "Ctrl+Tab", action: "NEXT_TAB", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Tab", action: "PREVIOUS_TAB", enabled: true },
+    { type: "app", trigger: "Ctrl+X", action: "TAB_X", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+T", action: "NEW_TAB", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+W", action: "CLOSE_PANE", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+D", action: "SPLIT_RIGHT", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+E", action: "SPLIT_DOWN", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+N", action: "NEXT_PANE", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Z", action: "ZOOM_PANE", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+B", action: "BROADCAST", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+M", action: "LAYOUT_MODE", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Y", action: "KEYBOARD_PEEK", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+O", action: "QUICK_CONNECT", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+J", action: "HOSTS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+R", action: "TUNNELS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+U", action: "SNIPPETS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+F", action: "FUZZY_SEARCH", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+G", action: "TERM_SEARCH", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+L", action: "FS_LIST_VIEW", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+H", action: "FS_DOTFILES", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+P", action: "KB_PASSMODE", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+I", action: "DEV_DEBUG", enabled: false },
+    { type: "app", trigger: "Ctrl+Shift+F5", action: "DEV_RELOAD", enabled: true },
+    { type: "shell", trigger: "Ctrl+Shift+Alt+Space", action: "neofetch", linebreak: true, enabled: false }
+];
 if (!fs.existsSync(shortcutsFile)) {
-    fs.writeFileSync(shortcutsFile, JSON.stringify([
-        { type: "app", trigger: "Ctrl+Shift+C", action: "COPY", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+V", action: "PASTE", enabled: true },
-        { type: "app", trigger: "Ctrl+Tab", action: "NEXT_TAB", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+Tab", action: "PREVIOUS_TAB", enabled: true },
-        { type: "app", trigger: "Ctrl+X", action: "TAB_X", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+F", action: "FUZZY_SEARCH", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+L", action: "FS_LIST_VIEW", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+H", action: "FS_DOTFILES", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+P", action: "KB_PASSMODE", enabled: true },
-        { type: "app", trigger: "Ctrl+Shift+I", action: "DEV_DEBUG", enabled: false },
-        { type: "app", trigger: "Ctrl+Shift+F5", action: "DEV_RELOAD", enabled: true },
-        { type: "shell", trigger: "Ctrl+Shift+Alt+Space", action: "neofetch", linebreak: true, enabled: false }
-    ], "", 4));
+    fs.writeFileSync(shortcutsFile, JSON.stringify(DEFAULT_SHORTCUTS, "", 4));
     signale.info(`Default keymap written to ${shortcutsFile}`);
+} else {
+    try {
+        const { mergeShortcuts } = require("./main/shortcuts-migration.js");
+        const current = JSON.parse(fs.readFileSync(shortcutsFile, "utf-8"));
+        const { list, added, skipped } = mergeShortcuts(current, DEFAULT_SHORTCUTS);
+        if (added.length) {
+            fs.writeFileSync(shortcutsFile, JSON.stringify(list, "", 4));
+            signale.info(`Added new shortcuts: ${added.map(c => `${c.trigger} ${c.action}`).join(", ")}`);
+        }
+        skipped.forEach(c => signale.warn(`Shortcut ${c.action} not added: ${c.trigger} is already used`));
+    } catch (e) {
+        signale.warn(`Could not update ${shortcutsFile}: ${e.message}`);
+    }
 }
 //Create default window state file
 if(!fs.existsSync(lastWindowStateFile)) {
@@ -175,22 +187,6 @@ if (typeof versionHistory[version] === "undefined") {
 }
 fs.writeFileSync(versionHistoryPath, JSON.stringify(versionHistory, 0, 2), {encoding:"utf-8"});
 
-// First port >= `from` that can be bound on 127.0.0.1 and is not in `taken`, or null
-function findFreePort(from, taken = []) {
-    const net = require("net");
-    return new Promise(resolve => {
-        const tryPort = port => {
-            if (port > 65535) return resolve(null);
-            if (taken.includes(port)) return tryPort(port + 1);
-            const probe = net.createServer();
-            probe.once("error", () => tryPort(port + 1));
-            probe.once("listening", () => probe.close(() => resolve(port)));
-            probe.listen(port, "127.0.0.1");
-        };
-        tryPort(from);
-    });
-}
-
 function createWindow(settings) {
     signale.info("Creating window...");
 
@@ -236,19 +232,22 @@ function createWindow(settings) {
         frame: settings.allowWindowed || false,
         backgroundColor: '#000000',
         webPreferences: {
+            preload: path.join(__dirname, "preload", "bridge.js"),
             devTools: true,
-	    	enableRemoteModule: true,
-            contextIsolation: false,
+            // The window has no Node.js: it reaches this process only through the preload
+            // bridge (preload/bridge.js, main/renderer-host.js)
+            contextIsolation: true,
+            sandbox: true,
+            nodeIntegration: false,
             backgroundThrottling: false,
             webSecurity: true,
-            nodeIntegration: true,
             nodeIntegrationInSubFrames: false,
             allowRunningInsecureContent: false,
             experimentalFeatures: settings.experimentalFeatures || false
         }
     });
 
-    enable(win.webContents);
+    rendererHost.watchWindow(win);
 
     win.loadURL(url.format({
         pathname: path.join(__dirname, 'ui.html'),
@@ -306,122 +305,398 @@ app.on('ready', async () => {
         TERM_PROGRAM_VERSION: app.getVersion()
     }, settings.env);
 
-    // Use the configured port, or the next free one if another program already holds it
-    let configuredPort = Number(settings.port);
-    if (!configuredPort || configuredPort === LEGACY_DEFAULT_TTY_PORT) configuredPort = DEFAULT_TTY_PORT;
-    let mainPort = await findFreePort(configuredPort);
-    if (mainPort === null) throw new Error(`No free port for the terminal backend from ${configuredPort}`);
-    if (mainPort !== configuredPort) signale.warn(`Port ${configuredPort} is in use, using ${mainPort} for the terminal backend`);
+    const { SessionManager } = require("./main/sessions/session-manager.js");
+    const { WorkspaceStore } = require("./main/workspace-store.js");
+    sessions = new SessionManager();
+    const workspaceStore = new WorkspaceStore(path.join(electron.app.getPath("userData"), "workspace.json"));
+    // Upper bound on shells, against a runaway loop of new panes
+    const MAX_SESSIONS = 64;
 
-    signale.pending(`Creating new terminal process on port ${mainPort}`);
-    tty = new Terminal({
-        role: "server",
-        shell: settings.shell,
-        params: settings.shellArgs || '',
-        cwd: settings.cwd,
-        env: cleanEnv,
-        port: mainPort
-    });
-    signale.success(`Terminal back-end initialized!`);
-    tty.onclosed = (code, signal) => {
-        tty.ondisconnected = () => {};
-        signale.complete("Terminal exited", code, signal);
-        app.quit();
-    };
-    tty.onopened = () => {
-        signale.success("Connected to frontend!");
-        signale.timeEnd("Startup");
-    };
-    tty.onresized = (cols, rows) => {
-        signale.info("Resized TTY to ", cols, rows);
-    };
-    tty.ondisconnected = () => {
-        signale.error("Lost connection to frontend");
-        signale.watch("Waiting for frontend connection...");
+    // The window asks for its shells; the app ends when the last one exits
+    sessions.onexit = (session, code, signal) => {
+        signale.complete(`Shell exited (${session.id.slice(0, 8)})`, code, signal);
+        if (sessions.list().length === 0) app.quit();
     };
 
     // Support for multithreaded systeminformation calls
     signale.pending("Starting multithreaded calls controller...");
     require("./_multithread.js");
 
-    // Support for more terminals, used for creating tabs (currently limited to 4 extra terms).
-    // Ports are chosen before the window exists, so the IPC handlers below are registered
-    // before the frontend can ask for them.
-    extraTtys = {};
-    let extraPort = mainPort + 1;
-    for (let i = 0; i < 4; i++) {
-        extraPort = await findFreePort(extraPort + 1, [mainPort]);
-        if (extraPort === null) break;
-        extraTtys[extraPort] = null;
-    }
+    // File, window and network services for the window, and the updater
+    rendererHost = require("./main/renderer-host.js").setup({
+        getWindow: () => win,
+        getSettings: () => {
+            try {
+                return JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
+            } catch (e) {
+                return {};
+            }
+        },
+        signale
+    });
+    require("./main/updater-service.js").setup({ getWindow: () => win, signale });
 
     createWindow(settings);
 
     const isAppWindow = sender => win && !win.isDestroyed() && sender === win.webContents;
+    let attachedOnce = false;
 
-    ipc.handle("tty-main-port", e => isAppWindow(e.sender) ? tty.port : null);
+    ipc.handle("session:list", e => isAppWindow(e.sender) ? sessions.list() : []);
 
-    // Hands out the WebSocket token of a terminal backend, only to the app window
-    ipc.handle("tty-token", (e, port) => {
+    // opts.cwd: starting directory, usually the one of the focused pane
+    ipc.handle("session:create", (e, opts) => {
         if (!isAppWindow(e.sender)) return null;
-        port = Number(port);
-        if (tty && Number(tty.port) === port) return tty.token;
-        let term = extraTtys[port];
-        return (term && term.token) ? term.token : null;
-    });
-
-    // Extra terminals stay alive while the frontend reloads; it asks for them on startup
-    ipc.handle("tty-list", e => {
-        if (!isAppWindow(e.sender)) return [];
-        return Object.keys(extraTtys)
-            .filter(key => extraTtys[key] && extraTtys[key].token && !extraTtys[key]._closed)
-            .map(key => ({ port: Number(key), tab: extraTtys[key].tab }));
-    });
-
-    ipc.handle("ttyspawn", (e, tab) => {
-        if (!isAppWindow(e.sender)) return "ERROR: unauthorized";
-
-        let port = null;
-        Object.keys(extraTtys).forEach(key => {
-            if (extraTtys[key] === null && port === null) {
-                extraTtys[key] = {};
-                port = key;
-            }
-        });
-
-        if (port === null) {
-            signale.error("TTY spawn denied (Reason: exceeded max TTYs number)");
-            return "ERROR: max number of ttys reached";
+        if (sessions.list().length >= MAX_SESSIONS) return null;
+        let cwd = opts && typeof opts.cwd === "string" ? opts.cwd : "";
+        try {
+            if (!cwd || !fs.statSync(cwd).isDirectory()) cwd = settings.cwd;
+        } catch (err) {
+            cwd = settings.cwd;
         }
-
-        signale.pending(`Creating new TTY process on port ${port}`);
-        let term = new Terminal({
-            role: "server",
+        const session = sessions.createLocal({
             shell: settings.shell,
-            params: settings.shellArgs || '',
-            cwd: tty.tty._cwd || settings.cwd,
-            env: cleanEnv,
-            port: port
+            args: settings.shellArgs || "",
+            cwd,
+            env: cleanEnv
         });
-        term.tab = Number(tab);
-        signale.success(`New terminal back-end initialized at ${port}`);
-        term.onclosed = (code, signal) => {
-            term.ondisconnected = () => {};
-            term.close();
-            signale.complete(`TTY exited at ${port}`, code, signal);
-            extraTtys[port] = null;
-        };
-        term.onopened = pid => {
-            signale.success(`TTY ${port} connected to frontend (process PID ${pid})`);
-        };
-        term.onresized = () => {};
-        term.ondisconnected = () => {
-            signale.watch(`TTY ${port} lost its frontend, waiting for reconnection...`);
-        };
-
-        extraTtys[port] = term;
-        return "SUCCESS: "+port;
+        signale.success(`Shell started (${session.id.slice(0, 8)})`);
+        return session.id;
     });
+
+    ipc.handle("session:attach", (e, id) => {
+        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        const ok = sessions.attach(id, e.sender);
+        if (ok && !attachedOnce) {
+            attachedOnce = true;
+            signale.success("Connected to frontend!");
+            signale.timeEnd("Startup");
+        }
+        return ok;
+    });
+
+    ipc.handle("session:close", (e, id) => {
+        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        if (!sessions.get(id)) return false;
+        sessions.close(id);
+        if (sessions.list().length === 0) app.quit();
+        return true;
+    });
+
+    // ---- SSH: saved hosts, their secrets, connections and remote telemetry ----
+    const { HostVault } = require("./main/vault/host-vault.js");
+    const { ConnectionPool } = require("./main/sessions/ssh-provider.js");
+    const { RemoteCollector } = require("./main/telemetry/remote-collector.js");
+    const vault = new HostVault(electron.app.getPath("userData"), electron.safeStorage);
+
+    // Questions to the user (passwords, host keys...) are asked in the window
+    const pendingPrompts = new Map();
+    const prompt = request => new Promise(resolve => {
+        if (!win || win.isDestroyed()) return resolve(null);
+        const id = require("crypto").randomUUID();
+        pendingPrompts.set(id, resolve);
+        win.webContents.send("ssh:prompt", id, request);
+    });
+    ipc.handle("ssh:prompt-answer", (e, id, answer) => {
+        if (!isAppWindow(e.sender)) return false;
+        const resolve = pendingPrompts.get(id);
+        if (!resolve) return false;
+        pendingPrompts.delete(id);
+        resolve(answer && typeof answer === "object" ? answer : null);
+        return true;
+    });
+
+    // Saved secrets need an unlocked store; asking happens only when something is saved or
+    // when a store with secrets exists
+    // Unlocking is asked once, when a sign-in first needs saved secrets; several panes
+    // connecting at the same time share the one question, and a cancel holds for the session
+    let unlocking = null, unlockDeclined = false;
+    const secrets = {
+        get: async id => {
+            if (!unlockDeclined && await vault.status() === "locked") {
+                unlocking = unlocking || (async () => {
+                    const a = await prompt({ type: "vault-unlock" });
+                    if (!a) { unlockDeclined = true; return; }
+                    try { await vault.unlock(a.value); } catch (err) { signale.warn(err.message); }
+                })().finally(() => { unlocking = null; });
+                await unlocking;
+            }
+            return vault.getSecrets(id);
+        },
+        set: async (id, data) => {
+            let status = await vault.status();
+            if (status === "empty") {
+                if (await vault.osProtectionAvailable()) {
+                    await vault.create();
+                } else {
+                    const a = await prompt({ type: "vault-create" });
+                    if (!a) return;
+                    await vault.create(a.value);
+                }
+            } else if (status === "locked") {
+                const a = await prompt({ type: "vault-unlock" });
+                if (!a) return;
+                try { await vault.unlock(a.value); } catch (err) { signale.warn(err.message); return; }
+            } else if (status !== "unlocked") {
+                signale.warn("The secret store was made with the system key store, which is not available now; the secret is not saved");
+                return;
+            }
+            vault.setSecrets(id, data);
+        }
+    };
+    const pool = new ConnectionPool({
+        prompt,
+        knownHostsFiles: [path.join(require("os").homedir(), ".ssh", "known_hosts")],
+        appKnownHosts: path.join(electron.app.getPath("userData"), "known_hosts"),
+        secrets: { get: secrets.get, set: (id, data) => { secrets.set(id, data).catch(err => signale.warn(`Could not save the secret: ${err.message}`)); } }
+    });
+
+    ipc.handle("hosts:list", e => isAppWindow(e.sender) ? vault.list() : []);
+    ipc.handle("hosts:save", (e, host) => {
+        if (!isAppWindow(e.sender)) return null;
+        return vault.save(host);
+    });
+    ipc.handle("hosts:remove", (e, id) => {
+        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        vault.remove(id);
+        return true;
+    });
+    ipc.handle("hosts:import-ssh-config", e => {
+        if (!isAppWindow(e.sender)) return null;
+        const { importConfig } = require("./main/vault/ssh-config-import.js");
+        const { hosts, skipped } = importConfig();
+        let added = 0, updated = 0;
+        const byLabel = new Map(vault.list().map(h => [h.label, h]));
+        const ids = new Map();
+        for (const h of hosts) {
+            const existing = byLabel.get(h.alias);
+            const saved = vault.save({
+                id: existing ? existing.id : undefined,
+                label: h.alias, hostname: h.hostname, port: h.port, username: h.user || "",
+                identityFiles: h.identityFiles, forwardAgent: false,
+                group: existing ? existing.group : "ssh config", tags: existing ? existing.tags : []
+            });
+            ids.set(h.alias, saved.id);
+            existing ? updated++ : added++;
+        }
+        // ProxyJump names another Host of the file
+        for (const h of hosts) {
+            if (!h.proxyJump) continue;
+            const jump = ids.get(h.proxyJump.split(",")[0]);
+            if (jump) vault.save(Object.assign({}, vault.get(ids.get(h.alias)), { jumpHostId: jump }));
+            else skipped.push({ reason: "proxyjump-unknown", value: `${h.alias}: ${h.proxyJump}` });
+        }
+        hosts.filter(h => h.skippedKeywords.length).forEach(h => skipped.push({ reason: "command", value: `${h.alias}: ${h.skippedKeywords.join(", ")}` }));
+        return { added, updated, skipped, forwardAgentRequested: hosts.filter(h => h.forwardAgentRequested).map(h => h.alias) };
+    });
+
+    // Vault files (.exdexvault): the hosts and their secrets, encrypted with a password the
+    // user gives for the file. The file name is chosen in a system dialog.
+    const vaultCrypto = require("./main/vault/vault-crypto.js");
+    const VAULT_FILTERS = [{ name: "exDEXex vault", extensions: ["exdexvault"] }];
+    ipc.handle("vault:export", async (e, password) => {
+        if (!isAppWindow(e.sender) || typeof password !== "string") throw new Error("Not allowed");
+        if (await vault.status() === "locked") {
+            const a = await prompt({ type: "vault-unlock" });
+            if (!a) return { canceled: true };
+            await vault.unlock(a.value);
+        }
+        const data = await vault.exportData();
+        const text = await vaultCrypto.encryptExport(data, password);
+        const { canceled, filePath } = await dialog.showSaveDialog(win, {
+            defaultPath: path.join(electron.app.getPath("documents"), "exdexex-hosts.exdexvault"),
+            filters: VAULT_FILTERS
+        });
+        if (canceled || !filePath) return { canceled: true };
+        fs.writeFileSync(filePath, text, { mode: 0o600 });
+        return { file: filePath, hosts: data.hosts.length, secrets: Object.keys(data.secrets).length };
+    });
+    ipc.handle("vault:import", async (e, password) => {
+        if (!isAppWindow(e.sender) || typeof password !== "string") throw new Error("Not allowed");
+        const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: VAULT_FILTERS });
+        if (canceled || !filePaths.length) return { canceled: true };
+        if (fs.statSync(filePaths[0]).size > 16 * 1024 * 1024) throw new Error("This is not an exDEXex vault file");
+        const payload = await vaultCrypto.decryptExport(fs.readFileSync(filePaths[0], "utf8"), password);
+        const result = vault.importHosts(payload);
+        // Saving the secrets opens (or creates) the secret store, asking the user if needed
+        let saved = 0;
+        for (const [id, data] of result.secrets) {
+            await secrets.set(id, data);
+            if (vault.getSecrets(id)) saved++;
+        }
+        return { hosts: result.hosts, secrets: saved, secretsInFile: result.secrets.length };
+    });
+
+    ipc.handle("session:create-ssh", async (e, hostId) => {
+        if (!isAppWindow(e.sender) || typeof hostId !== "string") return null;
+        if (sessions.list().length >= MAX_SESSIONS) return null;
+        const profile = vault.profile(hostId);
+        if (!profile) return null;
+        const session = sessions.createSsh({ profile, pool });
+        signale.success(`SSH session to ${profile.label} (${session.id.slice(0, 8)})`);
+        session.provider.once("ready", () => {
+            transfers.cleanLeftovers(hostId, session.provider.client).catch(err => signale.warn(`Upload leftovers on ${profile.label}: ${err.message}`));
+            // Saved tunnels marked to start with the connection (only those listening on 127.0.0.1)
+            const host = vault.get(hostId);
+            (host ? host.tunnels : []).filter(t => t.autoStart && isLoopback(t.bindHost) && !tunnels.list().some(x => x.id === t.id && x.active)).forEach(t => {
+                startTunnel(hostId, t.id).catch(err => signale.warn(`Tunnel ${t.bindPort} of ${profile.label}: ${err.message}`));
+            });
+        });
+        return session.id;
+    });
+
+    // ---- SFTP and file transfers of SSH panes ----
+    const { SftpService } = require("./main/sftp/sftp-service.js");
+    const { TransferQueue } = require("./main/sftp/transfer-queue.js");
+    const transfers = new TransferQueue(path.join(electron.app.getPath("userData"), "transfer-leftovers.json"));
+    transfers.on("update", list => { if (win && !win.isDestroyed()) win.webContents.send("transfers", list); });
+
+    const sshClientOf = sessionId => {
+        const session = typeof sessionId === "string" ? sessions.get(sessionId) : null;
+        if (!session || session.kind !== "ssh" || !session.provider.client) throw new Error("The SSH session is not connected");
+        return session;
+    };
+    const sftpHandler = (name, fn) => ipc.handle(name, async (e, sessionId, ...args) => {
+        if (!isAppWindow(e.sender)) throw new Error("Not allowed");
+        const session = sshClientOf(sessionId);
+        return fn(new SftpService(session.provider.client), ...args.map(a => {
+            if (typeof a !== "string" && typeof a !== "number") throw new Error("Bad argument");
+            return a;
+        }));
+    });
+    sftpHandler("sftp:home", s => s.home());
+    sftpHandler("sftp:list", (s, dir) => s.list(dir));
+    sftpHandler("sftp:disk", (s, dir) => s.diskUsage(dir));
+    sftpHandler("sftp:read", (s, file) => s.readText(file));
+    sftpHandler("sftp:write", (s, file, text) => s.writeTextAtomic(file, text));
+    sftpHandler("sftp:mkdir", (s, dir) => s.mkdir(dir));
+    sftpHandler("sftp:rename", (s, from, to) => s.rename(from, to));
+    sftpHandler("sftp:remove", (s, target) => s.remove(target));
+    sftpHandler("sftp:chmod", (s, file, mode) => s.chmod(file, Number(mode) & 0o7777));
+
+    // A free name in the downloads folder: "name", then "name (1)", ...
+    const freeDownloadPath = name => {
+        const dir = electron.app.getPath("downloads");
+        const ext = path.extname(name), base = path.basename(name, ext);
+        let candidate = path.join(dir, name);
+        for (let i = 1; fs.existsSync(candidate) || fs.existsSync(`${candidate}.part`); i++) candidate = path.join(dir, `${base} (${i})${ext}`);
+        return candidate;
+    };
+    ipc.handle("transfer:download", (e, sessionId, remotePaths) => {
+        if (!isAppWindow(e.sender) || !Array.isArray(remotePaths)) return [];
+        const session = sshClientOf(sessionId);
+        return remotePaths.filter(p => typeof p === "string").map(remote => transfers.add({
+            direction: "download", client: session.provider.client, hostId: session.meta.hostId,
+            remote, local: freeDownloadPath(path.posix.basename(remote))
+        }));
+    });
+    ipc.handle("transfer:upload", (e, sessionId, localPaths, remoteDir) => {
+        if (!isAppWindow(e.sender) || !Array.isArray(localPaths) || typeof remoteDir !== "string") return [];
+        const session = sshClientOf(sessionId);
+        return localPaths.filter(p => typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isFile()).map(local => transfers.add({
+            direction: "upload", client: session.provider.client, hostId: session.meta.hostId,
+            local, remote: path.posix.join(remoteDir, path.basename(local))
+        }));
+    });
+    ipc.handle("transfer:cancel", (e, id) => isAppWindow(e.sender) && typeof id === "string" ? transfers.cancel(id) : false);
+    ipc.handle("transfer:clear", e => { if (isAppWindow(e.sender)) transfers.clear(); return true; });
+    ipc.handle("transfer:list", e => isAppWindow(e.sender) ? transfers.list() : []);
+
+    // ---- Port forwarding ----
+    const { TunnelManager } = require("./main/tunnels/tunnel-manager.js");
+    const tunnels = new TunnelManager();
+    tunnels.on("change", list => { if (win && !win.isDestroyed()) win.webContents.send("tunnels", list); });
+    const isLoopback = h => !h || h === "127.0.0.1" || h === "::1" || h === "localhost";
+    const startTunnel = async (hostId, tunnelId) => {
+        const host = vault.get(hostId);
+        const spec = host && host.tunnels.find(t => t.id === tunnelId);
+        if (!spec) throw new Error("No such tunnel");
+        const profile = vault.profile(hostId);
+        const conn = pool.get(profile, text => signale.info(`[${profile.label}] ${text}`));
+        try {
+            await conn.connect();
+        } catch (err) {
+            conn.release();
+            throw err;
+        }
+        await tunnels.start(hostId, spec, conn);
+    };
+    ipc.handle("tunnels:list", e => isAppWindow(e.sender) ? tunnels.list() : []);
+    // allowExternal: the user confirmed a listener on an address other than 127.0.0.1
+    ipc.handle("tunnels:start", async (e, hostId, tunnelId, allowExternal) => {
+        if (!isAppWindow(e.sender) || typeof hostId !== "string" || typeof tunnelId !== "string") return false;
+        const host = vault.get(hostId);
+        const spec = host && host.tunnels.find(t => t.id === tunnelId);
+        if (spec && !isLoopback(spec.bindHost) && allowExternal !== true) throw new Error("This tunnel listens on a network address and needs confirmation");
+        await startTunnel(hostId, tunnelId);
+        return true;
+    });
+    ipc.handle("tunnels:stop", (e, tunnelId) => {
+        if (!isAppWindow(e.sender) || typeof tunnelId !== "string") return false;
+        tunnels.stop(tunnelId);
+        return true;
+    });
+
+    // ---- Snippets ----
+    const snippetsFile = path.join(electron.app.getPath("userData"), "snippets.json");
+    const readSnippets = () => { try { return JSON.parse(fs.readFileSync(snippetsFile, "utf-8")); } catch (err) { return []; } };
+    const writeSnippets = list => {
+        const tmp = `${snippetsFile}.tmp`;
+        fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
+        fs.renameSync(tmp, snippetsFile);
+    };
+    ipc.handle("snippets:list", e => isAppWindow(e.sender) ? readSnippets() : []);
+    ipc.handle("snippets:save", (e, snippet) => {
+        if (!isAppWindow(e.sender) || !snippet || typeof snippet.command !== "string" || !snippet.command.trim()) return null;
+        const clean = {
+            id: typeof snippet.id === "string" && /^[\w-]{1,64}$/.test(snippet.id) ? snippet.id : `snip-${require("crypto").randomUUID()}`,
+            name: String(snippet.name || snippet.command).slice(0, 80),
+            command: snippet.command.slice(0, 4000),
+            tags: Array.isArray(snippet.tags) ? snippet.tags.map(t => String(t).slice(0, 30)).slice(0, 20) : [],
+            autoEnter: snippet.autoEnter === true
+        };
+        const list = readSnippets().filter(x => x.id !== clean.id);
+        list.push(clean);
+        writeSnippets(list);
+        return clean;
+    });
+    ipc.handle("snippets:remove", (e, id) => {
+        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        writeSnippets(readSnippets().filter(x => x.id !== id));
+        return true;
+    });
+
+    // Remote telemetry of the focused SSH pane (one collector at a time)
+    let collector = null;
+    ipc.handle("telemetry:focus", (e, sessionId) => {
+        if (!isAppWindow(e.sender)) return false;
+        if (collector) { collector.stop(); collector = null; }
+        const session = typeof sessionId === "string" ? sessions.get(sessionId) : null;
+        if (!session || session.kind !== "ssh") return false;
+        const host = vault.get(session.meta.hostId);
+        if (host && host.telemetry === false) {
+            e.sender.send("telemetry", sessionId, { unavailable: "disabled" });
+            return false;
+        }
+        const start = () => {
+            if (!session.provider.client) return false;
+            const c = new RemoteCollector(session.provider.client);
+            collector = c;
+            c.on("snapshot", snap => { if (collector === c && !e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, snap); });
+            c.on("unsupported", system => { if (!e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, { unavailable: system }); });
+            c.on("error", err => { if (!e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, { unavailable: err.message }); });
+            c.start();
+            return true;
+        };
+        if (start()) return true;
+        // Still connecting: start when the shell is ready
+        session.provider.once("ready", () => { if (!collector) start(); });
+        return true;
+    });
+
+    // Tabs and panes of the window: kept in memory across UI reloads, and in
+    // workspace.json for the next start
+    ipc.handle("workspace:get", e => isAppWindow(e.sender) ? workspaceStore.get() : null);
+    ipc.handle("workspace:save", (e, layout) => isAppWindow(e.sender) ? workspaceStore.set(layout) : false);
 
     // Backend support for theme and keyboard hotswitch
     let themeOverride = null;
@@ -459,11 +734,6 @@ app.on('window-all-closed', () => {
 });
 
 app.on('before-quit', () => {
-    if (tty) tty.close();
-    Object.keys(extraTtys || {}).forEach(key => {
-        if (extraTtys[key] && typeof extraTtys[key].close === "function") {
-            extraTtys[key].close();
-        }
-    });
+    if (sessions) sessions.closeAll();
     signale.complete("Shutting down...");
 });

@@ -127,6 +127,8 @@ class Cpuinfo {
             let average = [[], []];
 
             if (!data.cpus) return; // Prevent memleak in rare case where systeminformation takes extra time to retrieve CPU info (see github issue #216)
+            // The graphs are built after the first CPU query; until then there is nothing to draw on
+            if (this.series.length < data.cpus.length) return;
 
             data.cpus.forEach((e, i) => {
                 this.series[i].append(new Date().getTime(), e.load);

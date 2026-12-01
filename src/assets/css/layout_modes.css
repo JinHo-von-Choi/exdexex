@@ -1,0 +1,48 @@
+/* Layout modes (Ctrl+Shift+M). Loaded after the theme's CSS. */
+
+/* Workbench: no on-screen keyboard; the terminal and the file panel get its space */
+body.layout-workbench section#keyboard {
+    display: none !important;
+}
+body.layout-workbench section#main_shell {
+    height: 64% !important;
+}
+body.layout-workbench section#filesystem,
+body.layout-workbench section#filesystem > h3.title {
+    width: 65vw !important;
+}
+body.layout-workbench section#filesystem {
+    height: 26vh !important;
+}
+
+/* The keyboard can be shown for a moment (Ctrl+Shift+Y) */
+body.layout-workbench.kb-peek section#keyboard,
+body.layout-zen.kb-peek section#keyboard {
+    display: flex !important;
+    position: fixed !important;
+    left: auto !important;
+    right: 1vw !important;
+    bottom: 1vh !important;
+    top: auto !important;
+    z-index: 600 !important;
+    background: var(--color_light_black);
+}
+
+/* Zen: only the terminal */
+body.layout-zen section.mod_column,
+body.layout-zen section#filesystem,
+body.layout-zen section#keyboard {
+    display: none !important;
+}
+body.layout-zen section#main_shell {
+    position: relative !important;
+    left: auto !important;
+    top: auto !important;
+    width: 97vw !important;
+    height: 93vh !important;
+    margin: 0 !important;
+}
+body.layout-zen section#main_shell > h3.title {
+    left: 1.5vw !important;
+    width: 97vw !important;
+}

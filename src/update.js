@@ -30,10 +30,26 @@ function compareVersions(a, b) {
     return x.pre < y.pre ? -1 : 1;
 }
 
+// Requests follow HTTPS_PROXY / NO_PROXY (Node's built-in proxy support)
+const agent = new https.Agent({ proxyEnv: process.env });
+
+// Where the updater may connect: the release API, release downloads of this repository,
+// and the storage hosts GitHub redirects downloads to
+const API_PREFIX = `https://api.github.com/repos/${REPO}/releases/`;
+const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/download/`;
+const DOWNLOAD_HOSTS = ["release-assets.githubusercontent.com", "objects.githubusercontent.com"];
+
+function isAllowedUrl(url) {
+    let u;
+    try { u = new URL(url); } catch (e) { return false; }
+    if (u.protocol !== "https:" || u.username || u.password || u.port) return false;
+    return url.startsWith(API_PREFIX) || url.startsWith(DOWNLOAD_PREFIX) || DOWNLOAD_HOSTS.includes(u.hostname);
+}
+
 function get(url, redirects = 0) {
     return new Promise((resolve, reject) => {
-        if (!/^https:\/\//.test(url)) return reject(new Error(`Refusing non-HTTPS URL: ${url}`));
-        const req = https.get(url, { headers: { "User-Agent": USER_AGENT, "Accept": "application/vnd.github+json, */*" } }, res => {
+        if (!isAllowedUrl(url)) return reject(new Error(`Refusing to download from ${url}`));
+        const req = https.get(url, { agent, headers: { "User-Agent": USER_AGENT, "Accept": "application/vnd.github+json, */*" } }, res => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
                 res.resume();
                 if (redirects >= MAX_REDIRECTS) return reject(new Error("Too many redirects"));
@@ -121,9 +137,11 @@ async function check(currentVersion, opts) {
 // Downloads the asset into a new private temporary folder. Rejects when the size or the
 // SHA-256 digest does not match. onProgress(receivedBytes, totalBytes)
 async function download(asset, onProgress) {
+    // Without a published digest there is nothing to check the file against
+    if (!asset.sha256) throw new Error(`The release lists no SHA-256 digest for ${asset.name}, so it is not installed`);
+    const res = await get(asset.url);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exdexex-update-"));
     const file = path.join(dir, path.basename(asset.name));
-    const res = await get(asset.url);
     const total = Number(res.headers["content-length"]) || asset.size;
     const hash = crypto.createHash("sha256");
     const out = fs.createWriteStream(file, { mode: 0o600 });
@@ -141,7 +159,7 @@ async function download(asset, onProgress) {
             res.pipe(out);
         });
         if (asset.size && received !== asset.size) throw new Error(`Download incomplete (${received} of ${asset.size} bytes)`);
-        if (asset.sha256 && hash.digest("hex") !== asset.sha256) throw new Error("Downloaded file does not match the SHA-256 digest of the release");
+        if (hash.digest("hex") !== asset.sha256) throw new Error("Downloaded file does not match the SHA-256 digest of the release");
     } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
         throw e;
@@ -158,4 +176,4 @@ function replaceAppImage(downloaded, target) {
     fs.renameSync(tmp, target);
 }
 
-module.exports = { REPO, RELEASES_URL, compareVersions, fetchLatest, installKind, pickAsset, check, download, replaceAppImage };
+module.exports = { REPO, RELEASES_URL, isAllowedUrl, compareVersions, fetchLatest, installKind, pickAsset, check, download, replaceAppImage };

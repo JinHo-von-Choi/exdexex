@@ -2,7 +2,7 @@ class Keyboard {
     constructor(opts) {
         if (!opts.layout || !opts.container) throw "Missing options";
 
-        const layout = JSON.parse(require("fs").readFileSync(opts.layout, {encoding: "utf-8"}));
+        const layout = host.readJson(opts.layout);
         this.ctrlseq = ["", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", ""];
         this.container = document.getElementById(opts.container);
 
@@ -46,7 +46,7 @@ class Keyboard {
             let cat = mods.join("");
             
             if (cut.type === "app" && cut.action === "TAB_X" && cut.trigger === "X") {
-                for (let i = 1; i <= 5; i++) {
+                for (let i = 1; i <= 9; i++) {
                     let ncut = Object.assign({}, cut);
                     ncut.trigger = `${i}`;
                     ncut.action = `TAB_${i}`;
@@ -517,7 +517,7 @@ class Keyboard {
 
         if (cmd === "\n") {
             if (window.keyboard.linkedToTerm) {
-                window.term[window.currentTerm].writelr("");
+                window.term[window.currentTerm].write("\r", true);
             } else {
                 document.activeElement.dispatchEvent(new CustomEvent("change", {detail: "enter" }));
             }
@@ -526,7 +526,7 @@ class Keyboard {
 
 
         if (window.keyboard.linkedToTerm) {
-            window.term[window.currentTerm].write(cmd);
+            window.term[window.currentTerm].write(cmd, true);
         } else {
             let isDelete = false;
             if (typeof document.activeElement.value !== "undefined") {

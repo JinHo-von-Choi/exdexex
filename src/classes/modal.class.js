@@ -7,7 +7,7 @@ class Modal {
         this.type = options.type;
         this.id = require("nanoid").nanoid();
         while (typeof window.modals[this.id] !== "undefined") {
-            this.id = require("nanoid")();
+            this.id = require("nanoid").nanoid();
         }
         this.title = options.title || options.type;
         this.message = options.message || "";
@@ -24,26 +24,26 @@ class Modal {
             case "error":
                 this.classes += " error";
                 zindex = 1500;
-                buttons.push({label:_t("modal.panic"), action:"window.modals['"+this.id+"'].close();"}, {label:_t("modal.reload"), action:"window.location.reload(true);"});
+                buttons.push({label:_t("modal.panic"), action: () => this.close()}, {label:_t("modal.reload"), action: () => window.location.reload(true)});
                 augs.push("tr-clip", "bl-rect", "r-clip");
                 break;
             case "warning":
                 this.classes += " warning";
                 zindex = 1000;
-                buttons.push({label:_t("modal.ok"), action:"window.modals['"+this.id+"'].close();"});
+                buttons.push({label:_t("modal.ok"), action: () => this.close()});
                 augs.push("bl-clip", "tr-clip", "r-rect", "b-rect");
                 break;
             case "custom":
                 this.classes += " info custom";
                 zindex = 500;
-                buttons = options.buttons || [];
-                buttons.push({label:_t("modal.close"), action:"window.modals['"+this.id+"'].close();"});
+                buttons = (options.buttons || []).slice();
+                buttons.push({label:_t("modal.close"), action: () => this.close()});
                 augs.push("tr-clip", "bl-clip");
                 break;
             default:
                 this.classes += " info";
                 zindex = 500;
-                buttons.push({label:_t("modal.ok"), action:"window.modals['"+this.id+"'].close();"});
+                buttons.push({label:_t("modal.ok"), action: () => this.close()});
                 augs.push("tr-clip", "bl-clip");
                 break;
         }
@@ -51,11 +51,7 @@ class Modal {
         let DOMstring = `<div id="modal_${this.id}" class="${this.classes}" style="z-index:${zindex+Object.keys(window.modals).length};" augmented-ui="${augs.join(" ")} border inlay exe">
             <h1>${this.title}</h1>
             ${this.type === "custom" ? options.html : "<h5>"+this.message+"</h5>"}
-            <div>`;
-            buttons.forEach(b => {
-                DOMstring += `<button onclick="${b.action}">${b.label}</button>`;
-            });
-        DOMstring += `</div>
+            <div class="modal_buttons"></div>
         </div>`;
 
         this.close = () => {
@@ -89,6 +85,15 @@ class Modal {
         let tmp = document.createElement("div");
         tmp.innerHTML = DOMstring;
         let element = tmp.firstChild;
+
+        // Button actions are functions, attached as listeners (no inline handlers)
+        const buttonRow = element.querySelector("div.modal_buttons");
+        buttons.forEach(b => {
+            const button = document.createElement("button");
+            button.innerHTML = b.label;
+            button.addEventListener("click", ev => b.action(ev, this));
+            buttonRow.appendChild(button);
+        });
 
         element.addEventListener("mousedown", () => {
             this.focus();

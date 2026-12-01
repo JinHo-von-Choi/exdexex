@@ -31,3 +31,15 @@ test("the installer matching the install type and CPU is picked", () => {
     assert.strictEqual(pick("nsis", "x64"), "exDEXex-Windows-x64.exe");
     assert.strictEqual(pick("dmg", "arm64"), "exDEXex-macOS-x64.dmg");
 });
+
+test("downloads are refused without a published digest or from other hosts", async () => {
+    const { download, isAllowedUrl } = require("../update.js");
+    const base = "https://github.com/JinHo-von-Choi/exdexex/releases/download/v1.0.0/";
+    await assert.rejects(download({ name: "a.deb", size: 1, url: base + "a.deb", sha256: null }), /no SHA-256 digest/);
+    await assert.rejects(download({ name: "a.deb", size: 1, url: "https://example.com/a.deb", sha256: "0".repeat(64) }), /Refusing/);
+    assert.ok(isAllowedUrl(base + "a.deb"));
+    assert.ok(isAllowedUrl("https://release-assets.githubusercontent.com/github-production-release-asset/1/2"));
+    assert.ok(!isAllowedUrl("https://github.com/someone-else/exdexex/releases/download/v1.0.0/a.deb"));
+    assert.ok(!isAllowedUrl("http://release-assets.githubusercontent.com/x"));
+    assert.ok(!isAllowedUrl("https://release-assets.githubusercontent.com.evil.example/x"));
+});

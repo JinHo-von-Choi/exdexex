@@ -11,7 +11,8 @@
 [ -z "$TMUX$STY$ZELLIJ$EXDEXEX_TUI_ACTIVE" ] || exit 0
 case "$TERM" in ""|dumb|unknown) exit 0 ;; esac
 [ -z "$VSCODE_IPC_HOOK_CLI" ] && [ "$TERM_PROGRAM" != vscode ] || exit 0
-[ "$EXDEXEX_TUI" != 0 ] || exit 0
+# EXDEXEX_TUI=0 skips it; exDEXex sends LC_EXDEXEX_TUI=0 (SSH servers pass LC_* variables)
+[ "$EXDEXEX_TUI" != 0 ] && [ "$LC_EXDEXEX_TUI" != 0 ] || exit 0
 
 here=$(dirname "$(readlink -f "$0")")
 tui="$here/exdexex-tui"

@@ -65,7 +65,9 @@ ul#main_shell_tabs > li {
     display: block;
     font-family: var(--font_main);
     font-weight: normal;
-    width: 100%;
+    flex: 1 1 0;
+    min-width: 6vh;
+    max-width: 30vh;
     padding-top: 0.7vh;
     padding-bottom: 0.4vh;
     text-align: center;
@@ -77,6 +79,12 @@ ul#main_shell_tabs > li {
 ul#main_shell_tabs > li > p {
     margin: 0;
     transform: skewX(-35deg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.6vh;
+    white-space: nowrap;
+    overflow: hidden;
 }
 ul#main_shell_tabs > li:not(:first-child) {
     border-left: 0.18vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.5);
@@ -90,37 +98,134 @@ ul#main_shell_tabs > li.active {
     z-index: -1;
 }
 
-div#main_shell_innercontainer, div#main_shell_innercontainer pre {
+ul#main_shell_tabs .tab_title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* Tab color: an empty ring until a color is chosen (click to change) */
+ul#main_shell_tabs .tab_color {
+    flex: none;
+    width: 0.9vh;
+    height: 0.9vh;
+    border-radius: 50%;
+    border: 0.12vh solid currentColor;
+    box-sizing: border-box;
+    opacity: 0.8;
+}
+ul#main_shell_tabs .tab_close {
+    flex: none;
+    opacity: 0;
+    font-weight: bold;
+}
+ul#main_shell_tabs > li:hover .tab_close,
+ul#main_shell_tabs > li.active .tab_close {
+    opacity: 0.8;
+}
+ul#main_shell_tabs > li.tab_new {
+    flex: 0 0 5vh;
+    min-width: 5vh;
+}
+ul#main_shell_tabs input.tab_rename {
+    width: 14vh;
+    font-family: var(--font_main);
+    font-size: inherit;
+    color: inherit;
+    background: transparent;
+    border: none;
+    border-bottom: 0.12vh solid currentColor;
+    outline: none;
+    text-align: center;
+}
+
+div#main_shell_innercontainer {
+    position: relative;
     height: 100%;
     width: 100%;
     margin: 0vh;
     overflow: hidden;
 }
 
-div#main_shell_innercontainer pre {
-    z-index: -999;
-    opacity: 0;
+/* One view per tab; only the active one is visible. The others keep their size so their
+   terminals can be measured. */
+div#main_shell_innercontainer > div.tab_view {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    visibility: hidden;
+}
+div#main_shell_innercontainer > div.tab_view.active {
+    visibility: visible;
+}
+
+div#main_shell_innercontainer div.split {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+}
+div#main_shell_innercontainer div.split.row {
+    flex-direction: row;
+}
+div#main_shell_innercontainer div.split.column {
+    flex-direction: column;
+}
+div#main_shell_innercontainer div.split_handle {
+    flex: 0 0 0.5vh;
+    background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.3);
+}
+div#main_shell_innercontainer div.split.row > div.split_handle {
+    cursor: col-resize;
+}
+div#main_shell_innercontainer div.split.column > div.split_handle {
+    cursor: row-resize;
+}
+
+div#main_shell_innercontainer div.pane {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
     position: relative;
+    box-sizing: border-box;
+    border: 0.12vh solid transparent;
+}
+div#main_shell_innercontainer div.pane > pre {
+    height: 100%;
+    width: 100%;
+    margin: 0vh;
+    overflow: hidden;
+}
+/* With several panes, the focused one is outlined */
+div.tab_view.multi div.pane.focused {
+    border-color: rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
 }
 
-div#main_shell_innercontainer pre.active {
-    z-index: inherit;
-    opacity: 1;
+/* Zoom: the focused pane takes the whole tab */
+div.tab_view.zoomed div.pane:not(.zoom_target),
+div.tab_view.zoomed div.split_handle {
+    display: none;
 }
 
-div#main_shell_innercontainer pre#terminal1 {
-    top: -100%;
+/* Broadcast input: red frame on the panes that receive the same keystrokes */
+div#broadcast_banner {
+    display: none;
 }
-div#main_shell_innercontainer pre#terminal2 {
-    top: -200%;
+body.broadcast_on div#broadcast_banner {
+    display: block;
+    width: 100%;
+    text-align: center;
+    font-family: var(--font_main);
+    font-weight: bold;
+    font-size: 1.4vh;
+    color: #fff;
+    background: #c62828;
+    padding: 0.2vh 0;
 }
-div#main_shell_innercontainer pre#terminal3 {
-    top: -300%;
-}
-div#main_shell_innercontainer pre#terminal4 {
-    top: -400%;
+div#main_shell_innercontainer div.pane.broadcast {
+    border-color: #ff3b3b;
 }
 
+/* xterm.js's own stylesheet (node_modules/@xterm/xterm/css/xterm.css) is loaded before
+   this file; these rules keep the look of the interface on top of it */
 .terminal .xterm-viewport {
     overflow: hidden;
     cursor: default;
@@ -133,9 +238,7 @@ div#main_shell_innercontainer pre#terminal4 {
 }
 
 .xterm {
-    font-family: monospace;
     font-feature-settings: "liga" 0;
-    position: relative;
     user-select: none;
     -webkit-user-select: none;
 }
@@ -145,70 +248,42 @@ div#main_shell_innercontainer pre#terminal4 {
     outline: none;
 }
 
-.xterm .xterm-helpers {
-    position: absolute;
-    top: 0;
-    z-index: 10;
-}
-
-.xterm .xterm-helper-textarea {
-    position: absolute;
-    opacity: 0;
-    left: -9999em;
-    top: 0;
-    width: 0;
-    height: 0;
-    z-index: -10;
-    white-space: nowrap;
-    overflow: hidden;
-    resize: none;
-}
-
-.xterm .composition-view {
-    background: #000;
-    color: #FFF;
+/* No visible scrollbar: the terminal scrolls with the mouse wheel and touch */
+.xterm .xterm-scrollable-element > .scrollbar {
     display: none;
-    position: absolute;
-    white-space: nowrap;
-    z-index: 1;
-}
-
-.xterm .composition-view.active {
-    display: block;
-}
-
-.xterm .xterm-viewport {
-    background-color: #000;
-    overflow-y: hidden;
-}
-
-.xterm .xterm-screen {
-    position: relative;
-}
-
-.xterm canvas {
-    position: absolute;
-    left: 0;
-    top: 0;
-}
-
-.xterm .xterm-scroll-area {
-    visibility: hidden;
-}
-
-.xterm .xterm-char-measure-element {
-    display: inline-block;
-    visibility: hidden;
-    position: absolute;
-    left: -9999em;
-    line-height: normal;
-}
-
-.xterm.enable-mouse-events {
-    /* When mouse events are enabled (eg. tmux), revert to the standard pointer cursor */
-    cursor: default;
 }
 
 .xterm:not(.enable-mouse-events) {
     cursor: text;
+}
+
+/* Terminal search bar (Ctrl+Shift+G) */
+div#term_search {
+    display: none;
+    position: absolute;
+    top: 3.5vh;
+    right: 1vh;
+    z-index: 30;
+    padding: 0.5vh;
+    background: var(--color_light_black);
+    border: 0.1vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+}
+div#term_search.open {
+    display: flex;
+    align-items: center;
+    gap: 0.8vh;
+}
+div#term_search input {
+    width: 30vh;
+    font-family: var(--font_mono);
+    font-size: 1.6vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: transparent;
+    border: none;
+    outline: none;
+}
+div#term_search span {
+    font-size: 1.3vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    opacity: 0.7;
 }

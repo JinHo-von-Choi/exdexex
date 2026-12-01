@@ -24,7 +24,8 @@ eDEX-UI는 [TRON: 새로운 시작의 영상 효과](https://web.archive.org/web
 </p>
 
 ## 기능
-- 탭, 색상, 마우스 이벤트를 지원하는 터미널 에뮬레이터. `curses` 기반 프로그램도 그대로 쓸 수 있습니다.
+- 탭, 화면 분할, 색상, 마우스 이벤트를 지원하는 터미널 에뮬레이터. `curses` 기반 프로그램도 그대로 쓸 수 있습니다.
+- SSH 작업 환경: 저장한 호스트, 점프 호스트, SFTP 파일 패널, 포트 포워딩(`-L`, `-R`, `-D`), 명령 스니펫을 씁니다. SSH 창에 포커스가 있으면 시스템 패널이 그 서버의 상태를 보여 줍니다.
 - 시스템(CPU, RAM, 스왑, 프로세스)과 네트워크(GeoIP, 활성 연결, 전송 속도)를 실시간으로 보여 줍니다.
 - 터치 화면을 지원하고 화면 키보드가 있습니다.
 - 터미널의 현재 작업 디렉터리(CWD)를 따라가는 파일 브라우저가 있습니다.
@@ -90,10 +91,44 @@ exDEXex를 처음 실행하면 `$HOME/.config/exDEXex/`에 기본 설정 파일�
 
 `settings.json`: 일반 설정
 `shortcuts.json`: 키보드 단축키
+`hosts.json`: 저장한 SSH 호스트와 그 터널(비밀번호는 들어 있지 않음)
+`vault.secrets.enc`: 저장한 SSH 비밀번호와 키 암호. 암호화되어 있습니다([SSH 작업 환경](#ssh-작업-환경) 참고).
+`known_hosts`: exDEXex에서 신뢰한 호스트 키. `~/.ssh/known_hosts`는 읽기만 하고 바꾸지 않습니다.
+`snippets.json`: 명령 스니펫
+`workspace.json`: 탭과 분할 창 배치. 다음 실행 때 그대로 복원합니다.
 
 화면 문구는 영어와 한국어를 지원합니다. `settings.json`의 `language`(설정 편집기에서도 바꿀 수 있음)로 고릅니다. 기본값 `auto`는 시스템 언어를 따르고, `en`이나 `ko`로 직접 정할 수도 있습니다.
 
 문제를 보고하기 전에, 이 디렉터리를 지우고 기본 설정으로 다시 만든 뒤에도 같은 문제가 생기는지 확인해 주세요(지우기 전에 백업하세요).
+
+## SSH 작업 환경
+
+기본 단축키는 아래와 같습니다. `shortcuts.json`에서 바꿀 수 있고, `Ctrl+Shift+K`를 누르면 전체 목록이 나옵니다.
+
+| 단축키 | 동작 |
+|-|-|
+| `Ctrl+Shift+T` | 포커스가 있는 창의 디렉터리에서 새 탭을 엽니다 |
+| `Ctrl+Shift+D` / `Ctrl+Shift+E` | 창을 오른쪽 / 아래로 나눕니다 |
+| `Ctrl+Shift+W` | 포커스가 있는 창을 닫습니다 |
+| `Ctrl+Shift+N` / `Ctrl+Shift+Z` | 다음 창으로 옮깁니다 / 창 하나를 탭 전체로 키웁니다 |
+| `Ctrl+Shift+B` | 탭의 모든 창에 같은 입력을 보냅니다. `production` 태그가 붙은 호스트가 있으면 먼저 확인합니다 |
+| `Ctrl+Shift+M` | 화면 배치를 바꿉니다: 전체 HUD, 작업대(화면 키보드 없음), 젠(터미널만) |
+| `Ctrl+Shift+O` / `Ctrl+Shift+J` | 저장한 호스트를 검색해 접속합니다 / 호스트 목록을 엽니다 |
+| `Ctrl+Shift+R` | 포트 포워딩 창을 엽니다 |
+| `Ctrl+Shift+U` | 명령 스니펫을 엽니다 |
+| `Ctrl+Shift+G` | 터미널 출력에서 검색합니다 |
+
+**호스트.** 호스트 목록에서 직접 추가하거나 `~/.ssh/config`에서 가져옵니다(`Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`). 로그인은 SSH 에이전트, 키 파일(암호가 있으면 물어봄), 비밀번호로 합니다. 처음 보는 호스트 키는 지문을 보여 주고 신뢰할지 묻습니다. 키가 바뀐 서버는 `yes`를 입력해 확인하기 전까지 접속하지 않습니다.
+
+**저장한 비밀값.** 기억하기로 한 비밀번호와 키 암호는 AES-256-GCM으로 암호화합니다. 그 키는 시스템 키링(Windows, macOS, GNOME Keyring, KWallet)이 보호합니다. 키링이 없는 컴퓨터에서는 실행할 때마다 한 번 마스터 비밀번호를 묻습니다. 호스트 목록의 **볼트 내보내기**와 **볼트 가져오기**로 호스트와 비밀값을 `.exdexvault` 파일에 담아 다른 컴퓨터로 옮길 수 있습니다. 이 파일은 따로 정한 비밀번호로 보호됩니다.
+
+**파일.** SSH 창에 포커스가 있으면 파일 패널이 SFTP로 서버의 파일을 보여 줍니다. 텍스트 파일을 열어 고칠 수 있고, 오른쪽 클릭으로 내려받기, 이름 바꾸기, 권한 바꾸기, 새 폴더, 삭제를 합니다. 패널에 파일을 끌어다 놓으면 올라갑니다. 서버의 셸이 현재 디렉터리를 알려 주면 패널이 셸을 따라 이동합니다. bash라면 서버의 `~/.bashrc`에 다음 줄을 넣으세요.
+
+```sh
+PROMPT_COMMAND='printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"'
+```
+
+**포트 포워딩.** 터널은 호스트마다 저장하고 포트 포워딩 창에서 시작합니다. 로컬(`-L`), 원격(`-R`), SOCKS5(`-D`, 인증 없음)를 지원합니다. 기본으로 `127.0.0.1`에서만 받고, 다른 주소를 쓰려면 경고를 확인해야 합니다. 창을 닫아도 터널은 계속 열려 있습니다.
 
 ## 업데이트
 
@@ -142,6 +177,18 @@ Windows:
 - 저장소를 클론합니다
 - `npm run install-windows`
 - `npm run start`
+
+화면 쪽 스크립트는 `src/renderer/dist/renderer.js` 하나로 묶어서 씁니다. `npm run start`는 실행 전에 이 묶음을 만듭니다. `src/classes`, `src/renderer`, `src/_renderer.js`를 고친 뒤에는 `node tools/build-renderer.js`로 다시 만드세요. 앱 창에는 Node.js가 없고, 시스템 기능은 `src/preload/bridge.js`를 거쳐서만 씁니다.
+
+#### 시험
+- 단위 시험: `npm --prefix src test`
+- 빌드한 앱을 Docker의 SSH 서버 두 대에 붙여 보는 통합 시험(Docker와 `xvfb-run`이 필요합니다):
+
+```sh
+tests/integration/setup.sh /tmp/exdexex-it
+EXDEXEX_APP=/opt/exDEXex/exdexex EXDEXEX_IT_WORK=/tmp/exdexex-it xvfb-run -a npm run test-integration
+tests/integration/teardown.sh
+```
 
 #### 빌드하기
 참고: 네이티브 모듈 때문에 지금 쓰는 운영체제용으로만 빌드할 수 있습니다.

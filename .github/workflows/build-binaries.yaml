@@ -19,6 +19,44 @@ jobs:
           dist/*.deb
         if-no-files-found: error
 
+  # The x64 .deb is installed and driven with Playwright against two SSH servers in Docker:
+  # sign-in, jump host, SFTP transfers and the three kinds of tunnel (tests/integration)
+  integration-linux:
+    needs: build-linux
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: Linux-x64
+        path: dist
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - name: Install the test tools
+      run: npm ci --ignore-scripts --no-audit --no-fund
+    - name: Install exDEXex from the .deb
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq xvfb ./dist/*.deb
+    - name: Start the SSH servers
+      run: tests/integration/setup.sh "$RUNNER_TEMP/it"
+    - name: Integration test
+      run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test-integration
+      env:
+        EXDEXEX_APP: /opt/exDEXex/exdexex
+        EXDEXEX_IT_WORK: ${{ runner.temp }}/it
+    - name: Stop the SSH servers
+      if: always()
+      run: tests/integration/teardown.sh
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: integration-screenshots
+        path: ${{ runner.temp }}/it/failure-*.png
+        if-no-files-found: ignore
+
   build-linux-arm64:
     runs-on: ubuntu-latest
     steps:
@@ -57,6 +95,10 @@ jobs:
       run: npm install
     - name: npm build
       run: npm run build-windows -- --publish never
+    - name: Unit tests
+      run: |
+        npm --prefix src ci --ignore-scripts --no-audit --no-fund
+        npm --prefix src test
     - uses: actions/upload-artifact@v4
       with:
         name: Windows-Installer
@@ -89,6 +131,10 @@ jobs:
       run: npm install
     - name: npm build
       run: npm run build-darwin -- --publish never
+    - name: Unit tests
+      run: |
+        npm --prefix src ci --ignore-scripts --no-audit --no-fund
+        npm --prefix src test
     - uses: actions/upload-artifact@v4
       with:
         name: MacOS-Image
@@ -98,7 +144,7 @@ jobs:
   # Pushing a tag like v0.1.0 publishes a GitHub release with every installer and AppImage
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-linux, build-linux-arm64, build-windows, build-darwin]
+    needs: [build-linux, integration-linux, build-linux-arm64, build-windows, build-darwin]
     runs-on: ubuntu-latest
     permissions:
       contents: write

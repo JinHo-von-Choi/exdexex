@@ -1,29 +1,27 @@
+// A terminal tab in the window. The shell runs in the main process as a session (see
+// main/sessions/session-manager.js); output and input travel over a MessagePort.
 class Terminal {
     constructor(opts) {
         if (opts.role === "client") {
-            if (!opts.parentId) throw "Missing options";
+            if (!opts.parentId || !opts.sessionId) throw "Missing options";
 
-            this.xTerm = require("xterm").Terminal;
-            const {AttachAddon} = require("xterm-addon-attach");
-            const {FitAddon} = require("xterm-addon-fit");
-            const {LigaturesAddon} = require("xterm-addon-ligatures");
-            const {WebglAddon} = require("xterm-addon-webgl");
-            this.Ipc = require("electron").ipcRenderer;
+            this.xTerm = require("@xterm/xterm").Terminal;
+            const {FitAddon} = require("@xterm/addon-fit");
+            const {WebglAddon} = require("@xterm/addon-webgl");
+            const {Unicode11Addon} = require("@xterm/addon-unicode11");
+            const {SearchAddon} = require("@xterm/addon-search");
+            const {WebLinksAddon} = require("@xterm/addon-web-links");
 
-            this.port = opts.port || 3000;
+            this.sessionId = opts.sessionId;
+            this.port = null;
             this.cwd = "";
             this.oncwdchange = () => {};
 
+            this._send = msg => {
+                if (this.port) this.port.postMessage(msg);
+            };
             this._sendSizeToServer = () => {
-                let cols = this.term.cols.toString();
-                let rows = this.term.rows.toString();
-                while (cols.length < 3) {
-                    cols = "0"+cols;
-                }
-                while (rows.length < 3) {
-                    rows = "0"+rows;
-                }
-                this.Ipc.send("terminal_channel-"+this.port, "Resize", cols, rows);
+                this._send({ type: "resize", cols: this.term.cols, rows: this.term.rows });
             };
 
             // Support for custom color filters on the terminal - see #483
@@ -111,13 +109,13 @@ class Terminal {
                 letterSpacing: window.theme.terminal.letterSpacing || 0,
                 lineHeight: window.theme.terminal.lineHeight || 1,
                 scrollback: 1500,
-                bellStyle: "none",
                 theme: {
                     foreground: window.theme.terminal.foreground,
                     background: window.theme.terminal.background,
                     cursor: window.theme.terminal.cursor,
                     cursorAccent: window.theme.terminal.cursorAccent,
-                    selection: window.theme.terminal.selection,
+                    // Themes name it "selection" (the xterm.js 4 name)
+                    selectionBackground: window.theme.terminal.selectionBackground || window.theme.terminal.selection,
                     black: window.theme.colors.black || colorify("#2e3436", themeColor),
                     red: window.theme.colors.red || colorify("#cc0000", themeColor),
                     green: window.theme.colors.green || colorify("#4e9a06", themeColor),
@@ -139,9 +137,40 @@ class Terminal {
             let fitAddon = new FitAddon();
             this.term.loadAddon(fitAddon);
             this.term.open(document.getElementById(opts.parentId));
-            this.term.loadAddon(new WebglAddon());
-            let ligaturesAddon = new LigaturesAddon();
-            this.term.loadAddon(ligaturesAddon);
+
+            // GPU rendering; without WebGL, or when the context is lost, xterm.js draws with the DOM
+            try {
+                const webgl = new WebglAddon();
+                webgl.onContextLoss(() => webgl.dispose());
+                this.term.loadAddon(webgl);
+            } catch (e) {
+                console.warn("Terminal: WebGL rendering unavailable, using the DOM renderer", e);
+            }
+            try {
+                // The package publishes only its ES module build, and its "main" field names a
+                // file that is not in the package
+                const {LigaturesAddon} = require("@xterm/addon-ligatures/lib/addon-ligatures.mjs");
+                this.term.loadAddon(new LigaturesAddon());
+            } catch (e) {
+                console.warn("Terminal: ligatures unavailable", e);
+            }
+            // Wide characters (Hangul, CJK, emoji) take two cells as in current terminals
+            this.term.loadAddon(new Unicode11Addon());
+            this.term.unicode.activeVersion = "11";
+
+            this.search = new SearchAddon();
+            this.term.loadAddon(this.search);
+            this.term.loadAddon(new WebLinksAddon((e, uri) => {
+                if (/^https?:\/\//i.test(uri)) host.openExternal(uri);
+            }));
+
+            // XTVERSION: tells programs on the other end (exdexex-tui over SSH) that they run
+            // inside exDEXex
+            this.term.parser.registerCsiHandler({ prefix: ">", final: "q" }, params => {
+                if (params.length > 1 || (params[0] || 0) !== 0) return false;
+                this._send({ type: "input", data: `\x1bP>|exDEXex(${host.info.version})\x1b\\` });
+                return true;
+            });
             this.term.attachCustomKeyEventHandler(e => {
                 window.keyboard.keydownHandler(e);
                 return true;
@@ -150,35 +179,13 @@ class Terminal {
             document.querySelectorAll('.xterm-helper-textarea').forEach(textarea => textarea.setAttribute('readonly', 'readonly'))
             this.term.focus();
 
-            this.Ipc.send("terminal_channel-"+this.port, "Renderer startup");
-            this.Ipc.on("terminal_channel-"+this.port, (e, ...args) => {
-                switch(args[0]) {
-                    case "New cwd":
-                        this.cwd = args[1];
-                        this.oncwdchange(this.cwd);
-                        break;
-                    case "Fallback cwd":
-                        this.cwd = "FALLBACK |-- "+args[1];
-                        this.oncwdchange(this.cwd);
-                        break;
-                    case "New process":
-                        if (this.onprocesschange) {
-                            this.onprocesschange(args[1]);
-                        }
-                        break;
-                    default:
-                        return;
-                }
-            });
             this.resendCWD = () => {
                 this.oncwdchange(this.cwd || null);
             };
 
-            let sockHost = opts.host || "127.0.0.1";
-            let sockPort = this.port;
-
             this.lastSoundFX = Date.now();
-            this._onSocketMessage = e => {
+            const decoder = new TextDecoder();
+            this._onOutput = data => {
                 let d = Date.now();
 
                 if (d - this.lastSoundFX > 30) {
@@ -192,7 +199,7 @@ class Terminal {
 
                 // See #397
                 if (!window.settings.experimentalGlobeFeatures) return;
-                let ips = e.data.match(/((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/g);
+                let ips = decoder.decode(data).match(/((25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)/g);
                 if (ips !== null && ips.length >= 1) {
                     ips = ips.filter((val, index, self) => { return self.indexOf(val) === index; });
                     ips.forEach(ip => {
@@ -201,24 +208,76 @@ class Terminal {
                 }
             };
 
-            // The backend only accepts WebSocket clients that present the per-terminal
-            // token, which is handed out over IPC to this window only.
-            this.Ipc.invoke("tty-token", sockPort).then(token => {
-                if (typeof token !== "string") throw new Error(`No terminal backend on port ${sockPort}`);
+            // Tells the main process how much output has been drawn (flow control),
+            // in steps of 64 KB so a flood of small chunks does not become a flood of acks
+            this._drawn = 0;
+            this._ack = bytes => {
+                this._drawn += bytes;
+                if (this._drawn < 65536) {
+                    if (!this._ackTimer) this._ackTimer = setTimeout(() => this._ack(0), 50);
+                    if (bytes > 0) return;
+                }
+                clearTimeout(this._ackTimer);
+                this._ackTimer = null;
+                if (this._drawn > 0) this._send({ type: "ack", bytes: this._drawn });
+                this._drawn = 0;
+            };
 
-                this.socket = new WebSocket(`ws://${sockHost}:${sockPort}/?token=${encodeURIComponent(token)}`);
-                this.socket.onopen = () => {
-                    let attachAddon = new AttachAddon(this.socket);
-                    this.term.loadAddon(attachAddon);
-                    this.fit();
-                };
-                this.socket.onerror = e => {throw JSON.stringify(e)};
-                this.socket.onclose = e => {
-                    if (this.onclose) {
-                        this.onclose(e);
+            this._onPortMessage = msg => {
+                if (!msg || typeof msg !== "object") return;
+                switch (msg.type) {
+                    case "snapshot":
+                        this.term.write(msg.data);
+                        break;
+                    case "data": {
+                        const bytes = msg.data.length;
+                        this.term.write(msg.data, () => this._ack(bytes));
+                        this._onOutput(msg.data);
+                        break;
                     }
-                };
-                this.socket.addEventListener("message", this._onSocketMessage);
+                    case "cwd":
+                        this.cwd = msg.fallback ? "FALLBACK |-- " + msg.cwd : msg.cwd;
+                        this.oncwdchange(this.cwd);
+                        break;
+                    case "process":
+                        if (this.onprocesschange) this.onprocesschange(msg.name);
+                        break;
+                    case "exit":
+                        window.exdex.sessions.forget(this.sessionId);
+                        if (this.port) this.port.close();
+                        this.port = null;
+                        if (this.onclose) this.onclose(msg);
+                        break;
+                    default:
+                        return;
+                }
+            };
+
+            // Input the user typed or pasted is also reported through opts.onUserInput (used
+            // to copy it to other panes). xterm.js emits typed input and its own replies to
+            // programs' queries through the same event, so typing is told apart by time: data
+            // that follows a keyboard, paste or IME event of this terminal by < 100 ms.
+            this._lastUserEvent = 0;
+            const markUser = () => { this._lastUserEvent = performance.now(); };
+            ["keydown", "keypress", "paste", "compositionend", "input"].forEach(type => {
+                this.term.textarea.addEventListener(type, markUser, true);
+            });
+            const fromUser = () => performance.now() - this._lastUserEvent < 100;
+            this.term.onData(data => {
+                this._send({ type: "input", data });
+                if (opts.onUserInput && fromUser()) opts.onUserInput(data);
+            });
+            this.term.onBinary(data => this._send({ type: "input", data }));
+
+            // The main process sends a port now and again after every UI reload
+            window.exdex.sessions.attach(this.sessionId, port => {
+                if (this.port) this.port.close();
+                this.port = port;
+                this._drawn = 0;
+                port.onmessage = e => this._onPortMessage(e.data);
+                port.start();
+                this.fit();
+                this._sendSizeToServer();
             });
 
             let parent = document.getElementById(opts.parentId);
@@ -238,10 +297,10 @@ class Terminal {
                 }
             });
             parent.addEventListener("touchend", e => {
-                this._lastTouch = null;
+                this._lastTouchY = null;
             });
             parent.addEventListener("touchcancel", e => {
-                this._lastTouch = null;
+                this._lastTouchY = null;
             });
 
             document.querySelector(".xterm-helper-textarea").addEventListener("keydown", e => {
@@ -285,16 +344,20 @@ class Terminal {
                 this._sendSizeToServer();
             };
 
-            this.write = cmd => {
-                if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-                    this.socket.send(cmd);
-                }
+            // user: the text comes from the user (on-screen keyboard, paste)
+            this.write = (cmd, user = false) => {
+                const data = String(cmd);
+                this._send({ type: "input", data });
+                if (user && opts.onUserInput) opts.onUserInput(data);
+            };
+
+            // Input for this pane only (used for input copied from another pane)
+            this.sendInput = data => {
+                this._send({ type: "input", data: String(data) });
             };
 
             this.writelr = cmd => {
-                if (this.socket && this.socket.readyState === WebSocket.OPEN) {
-                    this.socket.send(cmd+"\r");
-                }
+                this._send({ type: "input", data: cmd + "\r" });
             };
 
             this.clipboard = {
@@ -306,246 +369,12 @@ class Terminal {
                 },
                 paste: async () => {
                     // clipboard.readText() returns a Promise from Electron 44 on
-                    this.write(await remote.clipboard.readText());
+                    this.write(await host.clipboardRead(), true);
                     this.clipboard.didCopy = false;
                 },
                 didCopy: false
             };
 
-        } else if (opts.role === "server") {
-
-            this.Pty = require("node-pty");
-            this.Websocket = require("ws").Server;
-            this.Ipc = require("electron").ipcMain;
-
-            this.renderer = null;
-            this.port = opts.port || 3000;
-
-            this._closed = false;
-            this.onclosed = () => {};
-            this.onopened = () => {};
-            this.onresize = () => {};
-            this.ondisconnected = () => {};
-
-            this._disableCWDtracking = false;
-            this._getTtyCWD = tty => {
-                return new Promise((resolve, reject) => {
-                    let pid = tty._pid;
-                    switch(require("os").type()) {
-                        case "Linux":
-                            require("fs").readlink(`/proc/${pid}/cwd`, (e, cwd) => {
-                                if (e !== null) {
-                                    reject(e);
-                                } else {
-                                    resolve(cwd);
-                                }
-                            });
-                            break;
-                        case "Darwin":
-                            require("child_process").exec(`lsof -a -d cwd -p ${pid} | tail -1 | awk '{ for (i=9; i<=NF; i++) printf "%s ", $i }'`, (e, cwd) => {
-                                if (e !== null) {
-                                    reject(e);
-                                } else {
-                                    resolve(cwd.trim());
-                                }
-                            });
-                            break;
-                        default:
-                            reject("Unsupported OS");
-                    }
-                });
-            };
-            this._getTtyProcess = tty => {
-                return new Promise((resolve, reject) => {
-                    let pid = tty._pid;
-                    switch(require("os").type()) {
-                        case "Linux":
-                        case "Darwin":
-                            require("child_process").exec(`ps -o comm --no-headers --sort=+pid -g ${pid} | tail -1`, (e, proc) => {
-                                if (e !== null) {
-                                    reject(e);
-                                } else {
-                                    resolve(proc.trim());
-                                }
-                            });
-                            break;
-                        default:
-                            reject("Unsupported OS");
-                    }
-                });
-            };
-            this._nextTickUpdateTtyCWD = false;
-            this._nextTickUpdateProcess = false;
-            this._tick = setInterval(() => {
-                if (this._nextTickUpdateTtyCWD && this._disableCWDtracking === false) {
-                    this._nextTickUpdateTtyCWD = false;
-                    this._getTtyCWD(this.tty).then(cwd => {
-                        if (this.tty._cwd === cwd) return;
-                        this.tty._cwd = cwd;
-                        if (this.renderer) {
-                            this.renderer.send("terminal_channel-"+this.port, "New cwd", cwd);
-                        }
-                    }).catch(e => {
-                        if (!this._closed) {
-                            console.log("Error while tracking TTY working directory: ", e);
-                            this._disableCWDtracking = true;
-                            try {
-                                this.renderer.send("terminal_channel-"+this.port, "Fallback cwd", opts.cwd || process.env.PWD);
-                            } catch(e) {
-                                // renderer closed
-                            }
-                        }
-                    });
-                }
-
-                if (this.renderer && this._nextTickUpdateProcess) {
-                    this._nextTickUpdateProcess = false;
-                    this._getTtyProcess(this.tty).then(process => {
-                        if (this.tty._process === process) return;
-                        this.tty._process = process;
-                        if (this.renderer) {
-                            this.renderer.send("terminal_channel-"+this.port, "New process", process);
-                        }
-                    }).catch(e => {
-                        if (!this._closed) {
-                            console.log("Error while retrieving TTY subprocess: ", e);
-                            try {
-                                this.renderer.send("terminal_channel-"+this.port, "New process", "");
-                            } catch(e) {
-                                // renderer closed
-                            }
-                        }
-                    });
-                }
-            }, 1000);
-
-            this.tty = this.Pty.spawn(opts.shell || "bash", (opts.params.length > 0 ? opts.params : (process.platform === "win32" ? [] : ["--login"])), {
-                name: opts.env.TERM || "xterm-256color",
-                cols: 80,
-                rows: 24,
-                cwd: opts.cwd || process.env.PWD,
-                env: opts.env || process.env
-            });
-
-            this.tty.onExit((code, signal) => {
-                this._closed = true;
-                this.onclosed(code, signal);
-            });
-
-            // Recent output, replayed when the frontend reconnects (e.g. after a UI reload)
-            // so the terminal does not come back blank. Terminal queries (device attributes,
-            // cursor position, color queries) are stripped so xterm.js does not answer them
-            // again into the shell's input.
-            this._history = "";
-            this._historyLimit = 100000;
-            this._stripTermQueries = data => data
-                .replace(/\x1b\[[>?=]?[0-9;]*[cn]/g, "")
-                .replace(/\x1b\][0-9]+;\?(\x07|\x1b\\)/g, "");
-
-            this._ws = null;
-            this.tty.onData(data => {
-                this._nextTickUpdateTtyCWD = true;
-                this._nextTickUpdateProcess = true;
-
-                this._history += data;
-                if (this._history.length > this._historyLimit) {
-                    this._history = this._history.slice(-this._historyLimit);
-                }
-
-                if (this._ws && this._ws.readyState === this._ws.OPEN) {
-                    this._ws.send(data);
-                }
-            });
-
-            // Only the app window gets this token (see the "tty-token" IPC handler in _boot.js).
-            // Checking the Origin header is not enough: browsers send "Origin: null" from
-            // sandboxed iframes and data: URLs, see CVE-2023-30856.
-            this.token = require("crypto").randomBytes(32).toString("hex");
-            const expectedToken = Buffer.from(this.token);
-            const hasValidToken = reqUrl => {
-                let given;
-                try {
-                    given = new URL(reqUrl, "ws://127.0.0.1").searchParams.get("token");
-                } catch(e) {
-                    return false;
-                }
-                if (typeof given !== "string") return false;
-                given = Buffer.from(given);
-                return given.length === expectedToken.length && require("crypto").timingSafeEqual(given, expectedToken);
-            };
-
-            this.wss = new this.Websocket({
-                host: "127.0.0.1",
-                port: this.port,
-                clientTracking: true,
-                verifyClient: info => {
-                    const remoteAddress = (info.req && info.req.socket) ? info.req.socket.remoteAddress : null;
-                    const isLoopbackClient = remoteAddress === "127.0.0.1" || remoteAddress === "::ffff:127.0.0.1";
-                    if (!isLoopbackClient) return false;
-
-                    if (typeof info.origin === "string" && /^https?:/i.test(info.origin)) return false;
-
-                    return hasValidToken(info.req.url);
-                }
-            });
-            this._ipcHandler = (e, ...args) => {
-                switch(args[0]) {
-                    case "Renderer startup":
-                        this.renderer = e.sender;
-                        if (!this._disableCWDtracking && this.tty._cwd) {
-                            this.renderer.send("terminal_channel-"+this.port, "New cwd", this.tty._cwd);
-                        }
-                        if (this._disableCWDtracking) {
-                            this.renderer.send("terminal_channel-"+this.port, "Fallback cwd", opts.cwd || process.env.PWD);
-                        }
-                        break;
-                    case "Resize":
-                        let cols = args[1];
-                        let rows = args[2];
-                        try {
-                            this.tty.resize(Number(cols), Number(rows));
-                        } catch (error) {
-                            //Keep going, it'll work anyways.
-                        }
-                        this.onresized(cols, rows);
-                        break;
-                    default:
-                        return;
-                }
-            };
-            this.Ipc.on("terminal_channel-"+this.port, this._ipcHandler);
-
-            this.wss.on("connection", ws => {
-                // A reloaded frontend may connect before the old socket is fully closed
-                if (this._ws && this._ws !== ws) {
-                    this._ws.terminate();
-                }
-                const isReconnect = this._history.length > 0 && this._hadClient === true;
-                this._hadClient = true;
-                this._ws = ws;
-
-                if (isReconnect) {
-                    ws.send(this._stripTermQueries(this._history));
-                }
-                this.onopened(this.tty._pid);
-
-                ws.on("close", (code, reason) => {
-                    if (this._ws !== ws) return;
-                    this._ws = null;
-                    this.ondisconnected(code, reason);
-                });
-                ws.on("message", msg => {
-                    this.tty.write(msg.toString());
-                });
-            });
-
-            this.close = () => {
-                clearInterval(this._tick);
-                this.Ipc.removeListener("terminal_channel-"+this.port, this._ipcHandler);
-                this.wss.close();
-                if (!this._closed) this.tty.kill();
-                this._closed = true;
-            };
         } else {
             throw "Unknown purpose";
         }

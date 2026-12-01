@@ -1,0 +1,282 @@
+/* SSH host list (Ctrl+Shift+O palette, Ctrl+Shift+J drawer), host editor and sign-in questions */
+
+div#host_panel {
+    position: fixed;
+    z-index: 700;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font_main);
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.15vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+    box-shadow: 0 0 3vh rgba(0, 0, 0, 0.6);
+}
+div#host_panel.palette {
+    top: 12vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 70vh;
+    max-height: 60vh;
+}
+div#host_panel.drawer {
+    top: 2.5vh;
+    left: 0;
+    bottom: 2.5vh;
+    width: 42vh;
+}
+div#host_panel .host_panel_head,
+div#snippet_panel .host_panel_head {
+    display: flex;
+    gap: 0.6vh;
+    padding: 0.8vh;
+    border-bottom: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.4);
+}
+div#host_panel .host_panel_head input,
+div#snippet_panel .host_panel_head input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font_mono);
+    font-size: 1.7vh;
+    color: inherit;
+    background: transparent;
+    border: none;
+    outline: none;
+}
+div#host_panel button,
+div#snippet_panel button,
+table.host_editor + h5 + div button {
+    font-family: var(--font_main);
+    font-size: 1.2vh;
+    color: inherit;
+    background: transparent;
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+    cursor: pointer;
+    white-space: nowrap;
+}
+div#host_panel ul.host_list,
+div#snippet_panel ul.host_list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    overflow-y: auto;
+    flex: 1;
+}
+div#host_panel ul.host_list li,
+div#snippet_panel ul.host_list li {
+    display: flex;
+    align-items: center;
+    gap: 0.8vh;
+    padding: 0.6vh 0.9vh;
+    font-size: 1.5vh;
+    cursor: pointer;
+}
+div#host_panel ul.host_list li.host_group {
+    font-size: 1.15vh;
+    font-weight: bold;
+    opacity: 0.6;
+    cursor: default;
+    padding-top: 1vh;
+}
+div#host_panel ul.host_list li.host_empty,
+div#snippet_panel ul.host_list li.host_empty {
+    opacity: 0.7;
+    cursor: default;
+}
+div#host_panel ul.host_list li.selected,
+div#host_panel ul.host_list li[data-id]:hover,
+div#snippet_panel ul.host_list li.selected,
+div#snippet_panel ul.host_list li[data-id]:hover {
+    background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.18);
+}
+div#host_panel .host_color {
+    flex: none;
+    width: 0.9vh;
+    height: 0.9vh;
+    border-radius: 50%;
+    border: 0.12vh solid currentColor;
+    box-sizing: border-box;
+}
+div#host_panel .host_label,
+div#snippet_panel .host_label {
+    font-weight: bold;
+}
+div#host_panel .host_addr,
+div#snippet_panel .host_addr {
+    flex: 1;
+    font-family: var(--font_mono);
+    font-size: 1.25vh;
+    opacity: 0.75;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+div#host_panel .host_tags i,
+div#snippet_panel .host_tags i {
+    font-style: normal;
+    font-size: 1.1vh;
+    padding: 0 0.4vh;
+    margin-left: 0.3vh;
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.5);
+}
+div#host_panel ul.host_list li button,
+div#snippet_panel ul.host_list li button {
+    font-size: 1.05vh;
+    opacity: 0;
+}
+div#host_panel ul.host_list li:hover button,
+div#host_panel ul.host_list li.selected button,
+div#snippet_panel ul.host_list li:hover button,
+div#snippet_panel ul.host_list li.selected button {
+    opacity: 0.8;
+}
+div#host_panel p.host_panel_hint,
+div#snippet_panel p.host_panel_hint {
+    margin: 0;
+    padding: 0.6vh 0.9vh;
+    font-size: 1.1vh;
+    opacity: 0.6;
+    border-top: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.4);
+}
+
+table.host_editor td:first-child {
+    font-size: 1.35vh;
+    padding-right: 1.5vh;
+    white-space: nowrap;
+}
+table.host_editor input[type=text],
+table.host_editor input[type=number],
+table.host_editor select,
+div.ssh_prompt input[type=password],
+div.ssh_prompt input[type=text] {
+    width: 34vh;
+    font-family: var(--font_mono);
+    font-size: 1.5vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+}
+div.ssh_prompt .ssh_field {
+    margin: 0.8vh 0;
+}
+div.ssh_prompt .ssh_field label {
+    display: block;
+    font-size: 1.3vh;
+    margin-bottom: 0.3vh;
+}
+div.ssh_prompt code {
+    font-family: var(--font_mono);
+    font-size: 1.5vh;
+}
+.ssh_warning {
+    color: #ff5252;
+}
+ul.ssh_skipped {
+    font-size: 1.25vh;
+    max-height: 20vh;
+    overflow-y: auto;
+}
+
+/* File transfers (above the file panel) */
+div#transfers {
+    display: none;
+    position: fixed;
+    left: 1vw;
+    bottom: 32vh;
+    z-index: 650;
+    width: 46vh;
+    max-height: 30vh;
+    overflow-y: auto;
+    padding: 0.6vh 0.9vh;
+    font-family: var(--font_main);
+    font-size: 1.25vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.12vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.7);
+}
+div#transfers.open {
+    display: block;
+}
+div#transfers h4 {
+    margin: 0 0 0.5vh 0;
+    display: flex;
+    justify-content: space-between;
+}
+div#transfers ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+div#transfers li {
+    display: grid;
+    grid-template-columns: 1.5vh 1fr 10vh;
+    grid-template-areas: "dir name name" "bar bar state";
+    gap: 0.2vh 0.6vh;
+    margin-bottom: 0.6vh;
+}
+div#transfers li .dir { grid-area: dir; }
+div#transfers li .name { grid-area: name; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+div#transfers li progress { grid-area: bar; width: 100%; height: 0.8vh; }
+div#transfers li .state { grid-area: state; text-align: right; white-space: nowrap; }
+div#transfers li.failed .state { color: #ff5252; }
+div#transfers button {
+    font-family: var(--font_main);
+    font-size: 1.05vh;
+    color: inherit;
+    background: transparent;
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+    cursor: pointer;
+}
+div#transfers li button {
+    grid-column: 3;
+}
+
+/* Tunnels window and snippet list */
+table.tool_table {
+    width: 100%;
+    font-size: 1.3vh;
+    border-collapse: collapse;
+}
+table.tool_table td, table.tool_table th {
+    padding: 0.3vh 0.6vh;
+    text-align: left;
+}
+table.tool_table button {
+    font-size: 1.1vh;
+}
+div.tool_form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6vh;
+    align-items: center;
+}
+div.tool_form input, div.tool_form select {
+    font-family: var(--font_mono);
+    font-size: 1.35vh;
+    width: 14vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+}
+div.tool_form select#tun_type, div.tool_form select#tun_host {
+    width: auto;
+    max-width: 40vh;
+}
+p.tool_hint {
+    font-size: 1.2vh;
+    opacity: 0.7;
+}
+div#snippet_panel {
+    position: fixed;
+    z-index: 700;
+    top: 12vh;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 70vh;
+    max-height: 60vh;
+    display: flex;
+    flex-direction: column;
+    font-family: var(--font_main);
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.15vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+}

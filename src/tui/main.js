@@ -575,6 +575,36 @@ class App {
     }
 }
 
+// Asks the terminal for its name (XTVERSION) before anything is drawn. exDEXex answers
+// "exDEXex(version)". The device attributes query after it is answered by every terminal,
+// so a terminal without XTVERSION does not make this wait for the whole time limit.
+function insideExdexex() {
+    const { NO_QUERY_TERMS, QUERY_TIMEOUT_MS } = require("./caps.js");
+    if (NO_QUERY_TERMS.test(process.env.TERM || "")) return Promise.resolve(false);
+    return new Promise(resolve => {
+        let got = "";
+        const done = result => {
+            clearTimeout(timer);
+            process.stdin.removeListener("data", onData);
+            process.stdin.pause();
+            try { process.stdin.setRawMode(false); } catch (e) { /* not a TTY */ }
+            resolve(result);
+        };
+        // Stops at the device attributes reply, which comes last: replies left unread would
+        // reach the shell as typed input
+        const onData = d => {
+            got += d;
+            if (/\x1b\[\?[\d;]*c/.test(got)) done(/\x1bP>\|exDEXex\(/.test(got));
+        };
+        const timer = setTimeout(() => done(/\x1bP>\|exDEXex\(/.test(got)), QUERY_TIMEOUT_MS);
+        process.stdin.setRawMode(true);
+        process.stdin.setEncoding("utf8");
+        process.stdin.on("data", onData);
+        process.stdin.resume();
+        process.stdout.write("\x1b[>0q\x1b[c");
+    });
+}
+
 async function main() {
     const args = process.argv.slice(2);
     if (args.includes("--version")) {
@@ -593,6 +623,8 @@ async function main() {
         process.stderr.write(tr("tui.error.running") + "\n");
         return 2;
     }
+    // Started by the login hook inside exDEXex: its window already shows the interface
+    if (process.env.EXDEXEX_TUI_READY && await insideExdexex()) return 0;
     const app = new App(args);
     process.on("uncaughtException", e => {
         try { fs.appendFileSync(path.join(require("./state.js").configDir(), "tui-error.log"), `${new Date().toISOString()} ${e.stack || e}\n`); } catch (err) { /* ignore */ }

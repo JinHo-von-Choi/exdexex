@@ -17,9 +17,44 @@ if (cluster.isMaster) {
         exec: require("path").join(__dirname, "_multithread.js")
     });
 
+    // Live worker ids; a worker that exits is removed and replaced, unless the app is
+    // quitting or workers keep dying (then calls run in this process instead)
     let workers = [];
+    let stopping = false;
+    let restarts = [];
+    electron.app.on("before-quit", () => { stopping = true; });
+
     cluster.on("fork", worker => {
         workers.push(worker.id);
+    });
+
+    // Requests sent to a worker: id -> { sender, workerId }
+    var queue = {};
+    const replyTo = (sender, id, res, error) => {
+        try {
+            if (sender && !sender.isDestroyed()) sender.send("systeminformation-reply-"+id, res, error);
+        } catch(e) {
+            // Window has been closed, ignore.
+        }
+    };
+
+    cluster.on("exit", (worker, code, signal) => {
+        workers = workers.filter(id => id !== worker.id);
+        for (const [id, pending] of Object.entries(queue)) {
+            if (pending.workerId !== worker.id) continue;
+            delete queue[id];
+            replyTo(pending.sender, id, undefined, "systeminformation worker exited");
+        }
+        if (stopping) return;
+        const now = Date.now();
+        restarts = restarts.filter(t => now - t < 60000);
+        if (restarts.length >= 5) {
+            signale.warn("Multithread workers keep exiting; running calls in the main process");
+            return;
+        }
+        restarts.push(now);
+        signale.warn(`Multithread worker ${worker.process.pid} exited (${signal || code}), starting a new one`);
+        cluster.fork();
     });
 
     for (let i = 0; i < numCPUs; i++) {
@@ -28,28 +63,25 @@ if (cluster.isMaster) {
 
     signale.success("Multithreaded controller ready");
 
-    var lastID = 0;
+    var nextWorker = 0;
 
+    // Sends the call to the next live worker; returns its id, or null when none is usable
     function dispatch(type, id, arg) {
-        let selectedID = lastID+1;
-        if (selectedID > numCPUs-1) selectedID = 0;
-
-        const worker = cluster.workers[workers[selectedID]];
-        if (worker && worker.isConnected()) {
-            worker.send(JSON.stringify({
-                id,
-                type,
-                arg
-            }));
-            lastID = selectedID;
-            return true;
+        for (let tries = 0; tries < workers.length; tries++) {
+            nextWorker = (nextWorker + 1) % workers.length;
+            const worker = cluster.workers[workers[nextWorker]];
+            if (worker && worker.isConnected()) {
+                worker.send(JSON.stringify({
+                    id,
+                    type,
+                    arg
+                }));
+                return worker.id;
+            }
         }
-
-        lastID = selectedID;
-        return false;
+        return null;
     }
 
-    var queue = {};
     ipc.on("systeminformation-call", (e, type, id, ...args) => {
         if (!si[type]) {
             signale.warn("Illegal request for systeminformation");
@@ -57,38 +89,27 @@ if (cluster.isMaster) {
         }
 
         // Failures are sent back too, otherwise the caller waits forever
-        const reply = (res, error) => {
-            if (e.sender && !e.sender.isDestroyed()) {
-                e.sender.send("systeminformation-reply-"+id, res, error);
-            }
-        };
         const runHere = callArgs => {
             Promise.resolve().then(() => si[type](...callArgs))
-                .then(res => reply(res))
-                .catch(err => reply(undefined, String((err && err.message) || err)));
+                .then(res => replyTo(e.sender, id, res))
+                .catch(err => replyTo(e.sender, id, undefined, String((err && err.message) || err)));
         };
 
         if (args.length > 1 || workers.length <= 0) {
             runHere(args);
         } else {
-            queue[id] = e.sender;
-            if (!dispatch(type, id, args[0])) {
-                delete queue[id];
-                runHere([args[0]]);
-            }
+            const workerId = dispatch(type, id, args[0]);
+            if (workerId === null) runHere([args[0]]);
+            else queue[id] = { sender: e.sender, workerId };
         }
     });
 
     cluster.on("message", (worker, msg) => {
         msg = JSON.parse(msg);
-        try {
-            if (queue[msg.id] && !queue[msg.id].isDestroyed()) {
-                queue[msg.id].send("systeminformation-reply-"+msg.id, msg.res, msg.error);
-                delete queue[msg.id];
-            }
-        } catch(e) {
-            // Window has been closed, ignore.
-        }
+        const pending = queue[msg.id];
+        if (!pending) return;
+        delete queue[msg.id];
+        replyTo(pending.sender, msg.id, msg.res, msg.error);
     });
 } else if (cluster.isWorker) {
     const signale = require("signale");
