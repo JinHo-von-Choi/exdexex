@@ -95,6 +95,17 @@ exDEXex를 처음 실행하면 `$HOME/.config/exDEXex/`에 기본 설정 파일�
 
 문제를 보고하기 전에, 이 디렉터리를 지우고 기본 설정으로 다시 만든 뒤에도 같은 문제가 생기는지 확인해 주세요(지우기 전에 백업하세요).
 
+## 업데이트
+
+exDEXex는 시작할 때 GitHub에 새 릴리스가 있는지 확인하고, 있으면 설치할지 묻습니다. 직접 확인하려면 설정 편집기에서 **업데이트 확인**을 누르세요. **지금 업데이트**를 누르면 시스템에 맞는 설치 파일을 내려받아 릴리스에 공개된 SHA-256 값과 비교한 뒤 설치합니다.
+
+- `.deb` 패키지: 관리자 비밀번호(polkit)를 물은 뒤 패키지를 설치하고 exDEXex를 다시 시작합니다.
+- AppImage: AppImage 파일을 새 버전으로 바꾸고 exDEXex를 다시 시작합니다.
+- Windows: 설치 프로그램을 실행하고 exDEXex를 종료합니다.
+- macOS: 디스크 이미지를 엽니다. exDEXex를 종료한 뒤 새 exDEXex를 응용 프로그램 폴더로 끌어 넣으세요.
+
+SSH로 접속했을 때는 `exdexex-tui --check-update`로 설치된 버전과 최신 릴리스를 비교하고, `exdexex-tui --update`로 최신 `.deb` 패키지를 내려받아 `sudo`로 설치합니다.
+
 ## SSH 터미널 인터페이스
 
 Linux `.deb` 패키지에는 `exdexex-tui`도 들어 있습니다. SSH로 서버에 접속했을 때 같은 인터페이스를 문자로 그려 실제 셸을 감싸 줍니다. 디스플레이 서버는 필요 없지만 패키지의 GUI 라이브러리(GTK, X11, ALSA)는 설치되어 있어야 하며, 패키지 의존성이 이를 설치합니다. Ubuntu 22.04 이상, Debian 12 이상에서 동작합니다.
@@ -111,6 +122,7 @@ sudo exdexex-tui --enable-autostart          # root를 뺀 모든 사용자
 exdexex-tui --enable-autostart --user        # 나만
 exdexex-tui --disable-autostart --user       # 나는 끄기
 sudo exdexex-tui --update-geoip              # 지구본에 위치 표시 (GeoLite2)
+exdexex-tui --update                         # 최신 릴리스 설치 (.deb)
 ```
 
 대화형 SSH 로그인(bash, sh, zsh, fish)에서만 시작하고, `scp`, `rsync`, `ssh host 명령`에는 영향을 주지 않습니다. 시작에 실패하거나 멈추면 로그인은 일반 셸로 계속되고, 10분 안에 세 번 실패하면 `exdexex-tui --reset`을 실행할 때까지 자동 시작을 멈춥니다. 한 번만 건너뛰려면 `ssh -t host 'EXDEXEX_TUI=0 exec $SHELL -l'`로 접속하세요. 모든 사용자에게 막으려면 `/etc/exdexex/tui-disabled` 파일을 만드세요. 전체 옵션은 `exdexex-tui --help`로 볼 수 있습니다.

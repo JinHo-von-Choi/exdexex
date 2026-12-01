@@ -95,6 +95,17 @@ The interface is available in English and Korean. `language` in `settings.json` 
 
 When reporting an issue, please test to see if it also occurs after deleting this directory to have it recreated with default settings (create a backup first).
 
+## Updates
+
+exDEXex checks GitHub for a new release when it starts and offers to install it. To check yourself, press **Check for updates** in the settings editor. **Update now** downloads the installer for your system, checks it against the SHA-256 digest published with the release, and installs it:
+
+- `.deb` package: asks for the administrator password (polkit), installs the package, and restarts exDEXex.
+- AppImage: replaces the AppImage file and restarts exDEXex.
+- Windows: starts the installer and closes exDEXex.
+- macOS: opens the disk image; quit exDEXex and drag the new copy into Applications.
+
+Over SSH, `exdexex-tui --check-update` compares the installed version with the latest release, and `exdexex-tui --update` downloads and installs the latest `.deb` package with `sudo`.
+
 ## Terminal interface over SSH
 
 The Linux `.deb` package also installs `exdexex-tui`: the same interface drawn with text characters around a real shell, for when you connect to a machine over SSH. It needs no display server, but the package's GUI libraries (GTK, X11, ALSA) must be installed, which the package dependencies take care of. It runs on Ubuntu 22.04+ and Debian 12+.
@@ -111,6 +122,7 @@ sudo exdexex-tui --enable-autostart          # all users except root
 exdexex-tui --enable-autostart --user        # only you
 exdexex-tui --disable-autostart --user       # opt out
 sudo exdexex-tui --update-geoip              # locations on the globe (GeoLite2)
+exdexex-tui --update                         # install the latest release (.deb)
 ```
 
 It only starts for interactive SSH logins (bash, sh, zsh, fish); `scp`, `rsync` and `ssh host command` are not affected. If it fails or hangs, the login continues with the normal shell, and after three failures within ten minutes autostart pauses until `exdexex-tui --reset`. To skip it once: `ssh -t host 'EXDEXEX_TUI=0 exec $SHELL -l'`. To block it for everyone, create `/etc/exdexex/tui-disabled`. See `exdexex-tui --help` for all options.

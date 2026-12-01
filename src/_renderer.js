@@ -957,7 +957,8 @@ window.openSettings = async () => {
             { label: _t("settings.openExternal"), action: `electron.shell.openPath('${settingsFile}');electronWin.minimize();` },
             { label: _t("button.saveToDisk"), action: "window.writeSettingsFile()" },
             { label: _t("button.reloadUi"), action: "window.location.reload(true);" },
-            { label: _t("button.restart"), action: "remote.app.relaunch();remote.app.quit();" }
+            { label: _t("button.restart"), action: "remote.app.relaunch();remote.app.quit();" },
+            { label: _t("update.check"), action: "if (window.updateCheck) window.updateCheck.run(true);" }
         ]
     }, () => {
         // Link the keyboard back to the terminal

@@ -82,6 +82,14 @@ async function run(args, version) {
                 if (fs.existsSync(FILES.failures())) out(tr("manage.status.failures", { file: FILES.failures() }));
                 return 0;
             }
+            case "--check-update":
+            case "--update":
+                try {
+                    return await update(cmd === "--update", version, out);
+                } catch (e) {
+                    process.stderr.write(tr("manage.update.failed", { error: e.message }) + "\n");
+                    return 1;
+                }
             default:
                 out(tr("manage.help", { blockFile: FILES.systemBlock }));
                 return cmd === "--help" || cmd === "-h" ? 0 : 2;
@@ -96,5 +104,55 @@ async function run(args, version) {
     }
 }
 
+// --check-update compares versions; --update also downloads the matching .deb, checks its
+// SHA-256 digest and installs it with dpkg (through sudo unless already root)
+async function update(install, version, out) {
+    const updater = require("../update.js");
+    const r = await updater.check(version);
+    out(tr("manage.update.current", { version }));
+    out(tr("manage.update.latest", { version: r.latest.version, url: r.latest.url }));
+    if (!r.newer) {
+        out(tr("manage.update.upToDate"));
+        return 0;
+    }
+    if (r.kind !== "deb") {
+        out(tr("manage.update.notDeb", { url: r.latest.url }));
+        return install ? 1 : 0;
+    }
+    if (!r.asset) {
+        out(tr("manage.update.noAsset", { arch: process.arch, url: r.latest.url }));
+        return install ? 1 : 0;
+    }
+    if (!install) {
+        out(tr("manage.update.available"));
+        return 0;
+    }
+
+    out(tr("manage.update.downloading", { name: r.asset.name }));
+    const tty = process.stdout.isTTY;
+    let lastPct = -1;
+    const file = await updater.download(r.asset, (received, total) => {
+        const pct = total ? Math.floor(received * 100 / total) : 0;
+        if (pct === lastPct || (!tty && pct % 25 !== 0)) return;
+        lastPct = pct;
+        process.stdout.write(tty ? `\r  ${pct}%` : `  ${pct}%\n`);
+    });
+    if (tty) process.stdout.write("\n");
+    if (r.asset.sha256) out(tr("manage.update.verified"));
+
+    const root = process.getuid && process.getuid() === 0;
+    const argv = root ? ["dpkg", "-i", file] : ["sudo", "dpkg", "-i", file];
+    const quote = a => /^[\w./:-]+$/.test(a) ? a : `'${a.replace(/'/g, "'\\''")}'`;
+    out(tr("manage.update.installing", { command: argv.map(quote).join(" ") }));
+    const res = require("child_process").spawnSync(argv[0], argv.slice(1), { stdio: "inherit" });
+    if (res.error || res.status !== 0) {
+        process.stderr.write(tr("manage.update.failed", { error: res.error ? res.error.message : `exit ${res.status}` }) + "\n");
+        process.stderr.write(tr("manage.update.manual", { command: `sudo dpkg -i ${quote(file)}` }) + "\n");
+        return 1;
+    }
+    fs.rmSync(path.dirname(file), { recursive: true, force: true });
+    out(tr("manage.update.done", { version: r.latest.version }));
+    return 0;
+}
 
 module.exports = { run, autostartDecision, FILES };

@@ -19,7 +19,7 @@ const VERSION = (() => {
     try { return require("../package.json").version; } catch (e) { return "0.0.0"; }
 })();
 
-const MANAGE_FLAGS = ["--enable-autostart", "--disable-autostart", "--reset", "--update-geoip", "--status", "--help", "-h"];
+const MANAGE_FLAGS = ["--enable-autostart", "--disable-autostart", "--reset", "--update-geoip", "--status", "--check-update", "--update", "--help", "-h"];
 
 const RESTORE =
     "\x1b[?2026l\x1b[0m" +
