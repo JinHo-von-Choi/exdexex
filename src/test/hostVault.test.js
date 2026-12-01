@@ -26,7 +26,8 @@ test("without a real keyring, secrets need the master password and are never sto
         v.setSecrets(host.id, { password: "hunter2-secret" });
         for (const f of fs.readdirSync(dir)) {
             assert.ok(!fs.readFileSync(path.join(dir, f), "utf8").includes("hunter2-secret"), f);
-            assert.strictEqual(fs.statSync(path.join(dir, f)).mode & 0o077, 0, `${f} is private`);
+            // Windows has no POSIX permission bits; the files are private through the profile folder
+            if (process.platform !== "win32") assert.strictEqual(fs.statSync(path.join(dir, f)).mode & 0o077, 0, `${f} is private`);
         }
 
         const again = new HostVault(dir, fakeSafeStorage("basic_text"), "linux");
