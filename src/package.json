@@ -38,7 +38,7 @@
     "@xterm/xterm": "6.0.0",
     "augmented-ui": "^1.1.2",
     "color": "3.2.1",
-    "howler": "2.2.3",
+    "howler": "2.2.4",
     "maxmind": "4.3.2",
     "mime-types": "^2.1.33",
     "nanoid": "3.3.18",
