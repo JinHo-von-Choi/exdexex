@@ -500,5 +500,17 @@
     "ext.permission.commands.recent": "최근에 실행한 명령",
     "ext.permission.notify": "알림 띄우기",
     "settings.developerExtensions": "공유 목록에 없는 확장 설치 허용(확장을 만드는 사람용)",
-    "shortcuts.action.EXTENSIONS": "확장 창을 엽니다."
+    "shortcuts.action.EXTENSIONS": "확장 창을 엽니다.",
+    "widgets.restart": "다시 시작",
+    "widgets.noAnswer": "위젯이 응답하지 않아 멈췄습니다.",
+    "widgets.notIsolated": "위젯을 별도 프로세스로 띄우지 못해 멈췄습니다.",
+    "widgets.memory": "위젯이 메모리를 {mb}MB 넘게 써서 멈췄습니다.",
+    "widgets.off": "표시 안 함",
+    "widgets.aboutPlace": "설치한 뒤 \"설치됨\"에서 위젯을 넣을 패널 자리를 고르세요.",
+    "widgets.slot.mod_conninfo": "네트워크 트래픽 자리",
+    "widgets.slot.mod_globe": "지구본 자리",
+    "widgets.slot.mod_netstat": "네트워크 상태 자리",
+    "widgets.slot.mod_cpuinfo": "CPU 사용량 자리",
+    "widgets.slot.mod_ramwatcher": "메모리 자리",
+    "widgets.slot.mod_toplist": "상위 프로세스 자리"
 }

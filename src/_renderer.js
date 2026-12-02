@@ -613,6 +613,8 @@ async function initUI() {
     await _delay(200);
 
     window.updateCheck = new UpdateChecker();
+    const { Widgets } = require("./renderer/widgets.js");
+    window.widgets = new Widgets();
     ExtensionsUi.resumeTrial();
 }
 

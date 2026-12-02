@@ -5,17 +5,18 @@ const https = require("https");
 const MAX_REDIRECTS = 5;
 const agent = new https.Agent({ proxyEnv: process.env });
 
-// Response stream of `url`. allowed(url): whether this address may be used
-function get(url, allowed, { headers = {}, timeoutMs = 30000 } = {}, redirects = 0) {
+// Response stream of `url`. allowed(url): whether this address may be used; proxyEnv: proxy
+// variables instead of those of the environment
+function get(url, allowed, { headers = {}, timeoutMs = 30000, proxyEnv } = {}, redirects = 0) {
     return new Promise((resolve, reject) => {
         if (!allowed(url)) return reject(new Error(`Refusing to download from ${url}`));
         // Local test servers of the integration test use plain HTTP (see catalog.js)
         const client = url.startsWith("http:") ? require("http") : https;
-        const req = client.get(url, { agent: client === https ? agent : undefined, timeout: timeoutMs, headers: Object.assign({ "User-Agent": "exDEXex" }, headers) }, res => {
+        const req = client.get(url, { agent: client !== https ? undefined : proxyEnv ? new https.Agent({ proxyEnv }) : agent, timeout: timeoutMs, headers: Object.assign({ "User-Agent": "exDEXex" }, headers) }, res => {
             if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
                 res.resume();
                 if (redirects >= MAX_REDIRECTS) return reject(new Error("Too many redirects"));
-                return resolve(get(new URL(res.headers.location, url).toString(), allowed, { headers, timeoutMs }, redirects + 1));
+                return resolve(get(new URL(res.headers.location, url).toString(), allowed, { headers, timeoutMs, proxyEnv }, redirects + 1));
             }
             if (res.statusCode !== 200) {
                 res.resume();

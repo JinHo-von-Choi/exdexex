@@ -500,5 +500,17 @@
     "ext.permission.commands.recent": "your recent commands",
     "ext.permission.notify": "show notices",
     "settings.developerExtensions": "Allow extensions that are not in the catalog (for people who make extensions)",
-    "shortcuts.action.EXTENSIONS": "Open the extensions window."
+    "shortcuts.action.EXTENSIONS": "Open the extensions window.",
+    "widgets.restart": "Start again",
+    "widgets.noAnswer": "The widget did not answer and was stopped.",
+    "widgets.notIsolated": "The widget could not get a process of its own and was stopped.",
+    "widgets.memory": "The widget used more than {mb} MB and was stopped.",
+    "widgets.off": "not shown",
+    "widgets.aboutPlace": "After installing, choose under \"Installed\" which panel the widget replaces.",
+    "widgets.slot.mod_conninfo": "instead of network traffic",
+    "widgets.slot.mod_globe": "instead of the globe",
+    "widgets.slot.mod_netstat": "instead of network status",
+    "widgets.slot.mod_cpuinfo": "instead of CPU usage",
+    "widgets.slot.mod_ramwatcher": "instead of memory",
+    "widgets.slot.mod_toplist": "instead of top processes"
 }

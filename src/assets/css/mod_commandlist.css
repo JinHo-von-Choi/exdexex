@@ -70,3 +70,6 @@ div.command_menu button {
 }
 div.command_menu button:hover,
 div.command_menu button:focus { background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.2); outline: none; }
+
+body.has_commands div#mod_hardwareInspector { display: none; }
+body.has_commands table#mod_toplist_table tr:nth-child(n+4) { display: none; }

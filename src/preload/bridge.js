@@ -6,6 +6,23 @@
 // Every channel is named here, and the main process checks each request again.
 const { contextBridge, ipcRenderer, webFrame, webUtils } = require("electron");
 
+// HUD widgets (frames of the exdexext: scheme) get no bridge. What could reach the network in
+// spite of their policy is taken out of their page before its own scripts run.
+const isWidget = location.protocol === "exdexext:";
+if (isWidget) {
+    contextBridge.executeInMainWorld({
+        func: () => {
+            for (const name of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceTransport", "WebTransport", "WebSocketStream"]) {
+                try {
+                    Object.defineProperty(window, name, { value: undefined, writable: false, configurable: false });
+                } catch (e) {
+                    delete window[name];
+                }
+            }
+        }
+    });
+}
+
 // Pinch zoom would scale the whole interface (see #223 in the original project)
 webFrame.setVisualZoomLevelLimits(1, 1);
 
@@ -141,6 +158,11 @@ const bridge = {
         onRevoked: callback => listen("extensions:revoked", callback),
         onUpdates: callback => listen("extensions:updates", callback)
     },
+    widgets: {
+        list: () => invoke("widgets:list"),
+        stats: () => invoke("widgets:stats"),
+        kill: host => invoke("widgets:kill", host)
+    },
     telemetry: {
         focus: sessionId => invoke("telemetry:focus", sessionId),
         onData: callback => listen("telemetry", callback)
@@ -157,4 +179,4 @@ const bridge = {
     }
 };
 
-contextBridge.exposeInMainWorld("exdexBridge", bridge);
+if (!isWidget && window.top === window) contextBridge.exposeInMainWorld("exdexBridge", bridge);

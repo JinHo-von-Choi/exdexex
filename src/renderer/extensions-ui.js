@@ -76,8 +76,18 @@ class ExtensionsUi {
 
     async _installed() {
         const { disabled, installed } = await window.exdex.extensions.list();
+        const widgets = await window.exdex.widgets.list();
+        const { Widgets, SLOTS } = require("./widgets.js");
+        // Where each widget is shown
+        const places = x => widgets.filter(w => w.extension === x.id).map(w => {
+            const key = Widgets.key(w);
+            const select = el("select", { onchange: e => window.widgets.place(key, e.target.value) },
+                ...["", ...SLOTS].map(s => el("option", { value: s, textContent: s ? _t(`widgets.slot.${s}`) : _t("widgets.off"), selected: (Widgets.places()[key] || "") === s })));
+            return el("label", { textContent: `${w.name} ` }, select);
+        });
         const run = fn => async () => { try { await fn(); } catch (e) { this._error(e); } this.show("installed"); };
         const rows = installed.map(x => this._row(x, [
+            ...(x.enabled && !x.broken && !x.revoked ? places(x) : []),
             x.contents.includes("themes") && x.enabled && !x.broken && !x.revoked ? el("button", { textContent: _t("ext.tryTheme"), onclick: () => this._chooseTheme(x.id) }) : null,
             x.update && !x.revoked ? el("button", { textContent: _t("ext.update", { version: x.update }), onclick: () => this._install(() => window.exdex.extensions.openCatalog(x.id)) }) : null,
             !x.broken && !x.revoked ? el("button", { textContent: x.enabled ? _t("ext.disable") : _t("ext.enable"), onclick: run(() => window.exdex.extensions.enable(x.id, !x.enabled).then(() => this._changed())) }) : null,
@@ -134,10 +144,11 @@ class ExtensionsUi {
             buttons: [{ label: info.replaces ? _t("ext.installUpdate") : _t("ext.install"), action: install }]
         });
         const fresh = info.replaces ? info.newPermissions : info.permissions;
-        document.querySelector(`#modal_${modal.id} .ext_confirm`).append(
+        document.querySelector(`#modal_${modal.id} .ext_confirm`).append(...[
             this._row(info, [], [info.signed ? null : _t("ext.unsigned"), info.replaces ? _t("ext.replaces", { version: info.replaces }) : null]),
+            info.contents.includes("widgets") ? el("p", { textContent: _t("widgets.aboutPlace") }) : null,
             el("h5", { textContent: fresh.length ? _t(info.replaces ? "ext.newPermissions" : "ext.willGet") : _t("ext.noPermissions") }),
-            el("ul", {}, ...fresh.map(p => el("li", { textContent: _t(`ext.permission.${p}`) }))));
+            el("ul", {}, ...fresh.map(p => el("li", { textContent: _t(`ext.permission.${p}`) })))].filter(Boolean));
     }
 
     // ---- Catalog ----

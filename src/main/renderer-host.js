@@ -5,12 +5,13 @@
 //
 // Every operation the window may ask for is a key of `sync` or `calls` below; requests for
 // other names are refused and logged.
-const { app, ipcMain, shell, clipboard, screen, globalShortcut } = require("electron");
+const { app, ipcMain, shell, clipboard, screen, session, globalShortcut } = require("electron");
 const fs = require("fs");
 const os = require("os");
 const net = require("net");
 const dns = require("dns");
 const path = require("path");
+const { bytes } = require("../shared/fetch.js");
 const { fromWindow } = require("./sender.js");
 
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
@@ -183,6 +184,18 @@ function setup({ getWindow, getSettings, extensions, signale }) {
             s.setTimeout(1900, () => { s.destroy(); reject(new Error("Socket timeout")); });
         }),
         lookup: name => new Promise(resolve => dns.lookup(String(name), { family: 4 }, (err, address) => resolve(err ? null : address))),
+        // Follows the proxy of the system settings, as the window's own requests would
+        externalIp: async timeoutMs => {
+            const url = "https://myexternalip.com/json";
+            const proxy = /^(?:PROXY|HTTPS) ([\w.:[\]-]+)/.exec(await session.defaultSession.resolveProxy(url));
+            const data = await bytes(url, u => u === url, 10000, {
+                timeoutMs: Math.min(Number(timeoutMs) || 10000, 30000),
+                proxyEnv: proxy ? { HTTPS_PROXY: `http://${proxy[1]}` } : undefined
+            });
+            const ip = String(JSON.parse(data.toString("utf8")).ip);
+            if (!net.isIP(ip)) throw new Error("No address in the answer");
+            return { ip };
+        },
         username: async () => require("username")(),
         geoipReady: async () => geoReady
     };

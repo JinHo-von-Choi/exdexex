@@ -1,0 +1,4 @@
+body { margin: 0; padding: 4px; font: 12px monospace; color: var(--color); background: transparent; }
+table { width: 100%; table-layout: fixed; border-spacing: 0; }
+td { padding: 2px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+td:last-child { width: 3em; text-align: right; color: #ff5c5c; }

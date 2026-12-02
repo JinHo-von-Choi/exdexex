@@ -1,0 +1,14 @@
+{
+  "id": "example.failed-commands",
+  "name": "Failed commands",
+  "version": "1.0.0",
+  "publisher": "exDEXex",
+  "license": "GPL-3.0-only",
+  "description": "Commands of the focused pane that ended with an error.",
+  "engines": { "exdexex": ">=0.10.0" },
+  "contributes": {
+    "widgets": [
+      { "id": "failed", "name": "Failed commands", "entry": "widgets/failed.html", "permissions": ["commands.recent"] }
+    ]
+  }
+}

@@ -35,3 +35,26 @@ div#extensions .ext_actions input { width: 100%; box-sizing: border-box; }
 label.ext_field { display: flex; align-items: center; gap: 1vh; margin: 0.6vh 0; }
 label.ext_field span { width: 28vh; flex-shrink: 0; }
 label.ext_field input[type=text] { flex: 1; }
+
+/* Widgets in the place of a HUD panel */
+section.mod_column > div[data-widget-replaced] { display: none !important; }
+section.mod_column > div.widget_box {
+    opacity: 1 !important;
+    animation: none;
+    display: flex;
+    flex-direction: column;
+    border-top: 0.092vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.3);
+    padding: 0.645vh 0;
+    box-sizing: border-box;
+    font-family: var(--font_main_light);
+}
+div.widget_box > h1 { font-size: 1.48vh; margin: 0 0 0.3vh 0; padding-left: 0.5vh; }
+div.widget_box > div { flex: 1; min-height: 0; font-size: 1.4vh; }
+div.widget_box iframe { width: 100%; height: 100%; border: none; background: transparent; }
+div.widget_box button,
+div#extensions select {
+    font: inherit;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.15vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+}

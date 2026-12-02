@@ -1,7 +1,7 @@
 // HUD panel with the latest commands of the focused pane (shell integration needed)
 const { formatDuration } = require("../renderer/command-blocks.js");
 
-const ROWS = 4;
+const ROWS = 3;
 
 class CommandList {
     constructor(parentId) {
@@ -20,6 +20,8 @@ class CommandList {
         const term = window.term && window.term[window.currentTerm];
         const blocks = term && term.blocks ? term.blocks.blocks.slice(-ROWS).reverse() : [];
         this._element.classList.toggle("empty", !blocks.length);
+        // The column is full: the list takes the place of the hardware panel
+        document.body.classList.toggle("has_commands", blocks.length > 0);
         this.table.replaceChildren(...blocks.map(block => {
             const tr = document.createElement("tr");
             const failed = Boolean(block.exit);

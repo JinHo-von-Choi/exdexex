@@ -54,6 +54,9 @@ app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("enable-video-decode");
 
+// HUD widgets: their scheme has to be known before the app is ready
+require("./main/extensions/widget-host.js").registerScheme();
+
 // Fix userData folder not setup on Windows
 try {
     fs.mkdirSync(electron.app.getPath("userData"));
@@ -249,13 +252,16 @@ function createWindow(settings) {
             nodeIntegration: false,
             backgroundThrottling: false,
             webSecurity: true,
-            nodeIntegrationInSubFrames: false,
+            // The preload script also runs in widget frames, to close them off (preload/bridge.js)
+            nodeIntegrationInSubFrames: true,
             allowRunningInsecureContent: false,
             experimentalFeatures: settings.experimentalFeatures || false
         }
     });
 
     rendererHost.watchWindow(win);
+    // No direct connections through WebRTC (see also preload/bridge.js)
+    win.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp");
 
     win.loadURL(url.format({
         pathname: path.join(__dirname, 'ui.html'),
@@ -350,6 +356,7 @@ app.on('ready', async () => {
         }
     };
     const extensions = require("./main/extensions/service.js").setup({ getWindow: () => win, getSettings, signale, fontsDir, innerFontsDir });
+    require("./main/extensions/widget-host.js").setup({ getWindow: () => win, manager: extensions, signale });
     rendererHost = require("./main/renderer-host.js").setup({ getWindow: () => win, getSettings, extensions, signale });
     require("./main/updater-service.js").setup({ getWindow: () => win, signale });
 

@@ -86,6 +86,8 @@ const host = {
     geoipReady: () => call("geoipReady"),
     ping: (target, port, local) => call("ping", target, port, local),
     lookup: name => call("lookup", name),
+    // { ip } of this computer as seen from the internet
+    externalIp: timeoutMs => call("externalIp", timeoutMs),
     username: () => call("username"),
     cliArgs: () => bridge.cliArgs(),
     log: (level, text) => bridge.ipcSend("log", level, text),

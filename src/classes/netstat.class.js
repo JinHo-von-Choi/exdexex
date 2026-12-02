@@ -116,13 +116,8 @@ class Netstat {
                 offline = true;
             } else {
                 if (this.runsBeforeGeoIPUpdate === 0 && this.lastconn.finished) {
-                    // fetch() goes through Chromium's network stack, which follows the
-                    // system proxy configuration
                     this.lastconn = {finished: false};
-                    fetch("https://myexternalip.com/json", {cache: "no-store", signal: AbortSignal.timeout(10000)}).then(res => {
-                        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-                        return res.json();
-                    }).then(data => {
+                    host.externalIp(10000).then(data => {
                         let record = this.geoLookup.get(data.ip);
                         this.ipinfo = {
                             ip: data.ip,
@@ -209,9 +204,7 @@ class Netstat {
     }
     async httpsReachable() {
         if (Date.now() - this._httpsCheck.at < 15000) return this._httpsCheck.ok;
-        let ok = await fetch("https://myexternalip.com/json", {method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(5000)})
-            .then(res => res.status > 0)
-            .catch(() => false);
+        let ok = await host.externalIp(5000).then(() => true, () => false);
         this._httpsCheck = {ok, at: Date.now()};
         return ok;
     }

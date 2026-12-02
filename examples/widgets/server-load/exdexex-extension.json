@@ -1,0 +1,14 @@
+{
+  "id": "example.server-load",
+  "name": "Server load",
+  "version": "1.0.0",
+  "publisher": "exDEXex",
+  "license": "GPL-3.0-only",
+  "description": "CPU and memory of the computer or server in the focused pane.",
+  "engines": { "exdexex": ">=0.10.0" },
+  "contributes": {
+    "widgets": [
+      { "id": "load", "name": "Server load", "entry": "widgets/load.html", "permissions": ["hud.cpu", "hud.memory", "session.info"] }
+    ]
+  }
+}
