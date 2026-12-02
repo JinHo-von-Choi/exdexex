@@ -149,4 +149,4 @@ docker run --rm -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /wo
 
 ## 라이선스
 
-[GPL-3.0](LICENSE). 함께 들어 있는 한글 글꼴은 IBM Plex Sans KR과 D2Coding을 바탕으로 하며 SIL Open Font License 1.1을 따릅니다(`src/assets/fonts_hangul` 참고).
+[GPL-3.0](LICENSE). 함께 들어 있는 한글 글꼴은 나눔스퀘어 네오와 D2Coding을 바탕으로 하며 SIL Open Font License 1.1을 따릅니다(`src/assets/fonts_hangul` 참고).

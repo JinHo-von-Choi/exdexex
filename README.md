@@ -149,4 +149,4 @@ docker run --rm -e HOST_UID=$(id -u) -e HOST_GID=$(id -g) -v "$PWD":/work -w /wo
 
 ## License
 
-[GPL-3.0](LICENSE). The bundled Hangul fonts, based on IBM Plex Sans KR and D2Coding, are under the SIL Open Font License 1.1 (see `src/assets/fonts_hangul`).
+[GPL-3.0](LICENSE). The bundled Hangul fonts, based on NanumSquare Neo and D2Coding, are under the SIL Open Font License 1.1 (see `src/assets/fonts_hangul`).
