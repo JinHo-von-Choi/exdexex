@@ -151,6 +151,9 @@ window.useAppShortcut = action => {
         case "KEYBOARD_PEEK":
             document.body.classList.toggle("kb-peek");
             return true;
+        case "EXTENSIONS":
+            window.extensionsUi.open();
+            return true;
         case "SETTINGS":
             window.openSettings();
             return true;

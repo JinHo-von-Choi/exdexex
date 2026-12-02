@@ -122,6 +122,25 @@ const bridge = {
         save: snippet => invoke("snippets:save", snippet),
         remove: id => invoke("snippets:remove", id)
     },
+    runbooks: {
+        list: () => invoke("runbooks:list"),
+        save: runbook => invoke("runbooks:save", runbook),
+        remove: id => invoke("runbooks:remove", id)
+    },
+    extensions: {
+        list: () => invoke("extensions:list"),
+        enable: (id, on) => invoke("extensions:enable", id, on),
+        remove: id => invoke("extensions:remove", id),
+        catalog: () => invoke("extensions:catalog"),
+        openFile: () => invoke("extensions:open-file"),
+        openCatalog: id => invoke("extensions:open-catalog", id),
+        install: sha256 => invoke("extensions:install", sha256),
+        approve: id => invoke("extensions:approve", id),
+        widgets: () => invoke("extensions:widgets"),
+        exportTo: spec => invoke("extensions:export", spec),
+        onRevoked: callback => listen("extensions:revoked", callback),
+        onUpdates: callback => listen("extensions:updates", callback)
+    },
     telemetry: {
         focus: sessionId => invoke("telemetry:focus", sessionId),
         onData: callback => listen("telemetry", callback)

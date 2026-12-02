@@ -47,6 +47,21 @@ const host = {
         shortcuts: path.join(settingsDir, "shortcuts.json"),
         lastWindowState: path.join(settingsDir, "lastWindowState.json")
     },
+    // Themes and keyboard layouts by name: files of the settings folder, or of an extension
+    // ("<extension id>/<name>"). A theme that is gone (extension removed) becomes the default.
+    extensionNames: kind => sync("extensionNames", kind),
+    loadTheme: name => {
+        const found = name.includes("/") ? sync("extensionTheme", name) : null;
+        if (found) return found;
+        const file = path.join(settingsDir, "themes", `${name}.json`);
+        return { theme: JSON.parse(sync("readFile", name.includes("/") || !sync("exists", file) ? path.join(settingsDir, "themes", "tron.json") : file)), fonts: {} };
+    },
+    loadKeyboard: name => {
+        const found = name.includes("/") ? sync("extensionKeyboard", name) : null;
+        if (found) return found;
+        const file = path.join(settingsDir, "keyboards", `${name}.json`);
+        return JSON.parse(sync("readFile", name.includes("/") || !sync("exists", file) ? path.join(settingsDir, "keyboards", "en-US.json") : file));
+    },
     readJson: p => JSON.parse(sync("readFile", p)),
     // Text of a file the user opens in the editor; the editor may then save it
     openForEdit: p => call("readForEdit", p),

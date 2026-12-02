@@ -169,7 +169,7 @@ class ToolsUi {
                 if (i === 0) li.classList.add("selected");
                 li.innerHTML = `<span class="host_label">${esc(s.name)}</span><span class="host_addr">${esc(s.command)}</span>
                     <span class="host_tags">${s.tags.map(t => `<i>${esc(t)}</i>`).join("")}</span>
-                    <button data-act="edit">${_t("ssh.edit")}</button><button data-act="delete">${_t("ssh.delete")}</button>`;
+                    ${s.source ? `<i>${esc(s.source.name)}</i>` : `<button data-act="edit">${_t("ssh.edit")}</button><button data-act="delete">${_t("ssh.delete")}</button>`}`;
                 li.addEventListener("click", async e => {
                     const act = e.target.dataset && e.target.dataset.act;
                     if (act === "edit") return this.editSnippet(s, () => this._reloadSnippets(render));
@@ -239,6 +239,7 @@ class ToolsUi {
     // broadcast on, into the other panes of the tab)
     async runSnippet(s) {
         if (!s) return;
+        if (s.source && !s.approved && !await this._approve(s, s.command)) return;
         const names = [...new Set([...s.command.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)].map(m => m[1]))];
         let values = {};
         if (names.length) {
@@ -246,7 +247,26 @@ class ToolsUi {
             if (!values) return;
         }
         let text = s.command.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (m, n) => values[n]);
-        await deliver(window.currentTerm, text.replace(/\n+$/, ""), { typed: true, enter: s.autoEnter });
+        await deliver(window.currentTerm, text.replace(/\n+$/, ""), { typed: true, enter: s.autoEnter, broadcast: !s.source });
+    }
+
+    // First run of something from an extension: shows what it would send
+    _approve(item, text) {
+        return new Promise(resolve => {
+            let ok = false;
+            window.keyboard.detach();
+            const modal = new Modal({
+                type: "custom",
+                title: _t("ext.firstRunTitle"),
+                html: `<h5>${_t("ext.firstRun", { name: esc(item.source.name) })}</h5><pre class="paste_preview"></pre>`,
+                buttons: [{ label: _t("ext.allow"), action: () => { ok = true; modal.close(); } }]
+            }, async () => {
+                window.keyboard.attach();
+                if (ok) { await window.exdex.extensions.approve(item.id); item.approved = true; }
+                resolve(ok);
+            });
+            document.querySelector(`#modal_${modal.id} .paste_preview`).textContent = text;
+        });
     }
 
     _askValues(s, names) {

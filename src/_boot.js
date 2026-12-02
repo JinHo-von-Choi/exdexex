@@ -117,6 +117,7 @@ const DEFAULT_SHORTCUTS = [
     { type: "app", trigger: "Ctrl+Shift+Up", action: "BLOCK_PREVIOUS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+Down", action: "BLOCK_NEXT", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+X", action: "BLOCK_FAILED", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+A", action: "EXTENSIONS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+F", action: "FUZZY_SEARCH", enabled: true },
@@ -341,17 +342,15 @@ app.on('ready', async () => {
     require("./_multithread.js");
 
     // File, window and network services for the window, and the updater
-    rendererHost = require("./main/renderer-host.js").setup({
-        getWindow: () => win,
-        getSettings: () => {
-            try {
-                return JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
-            } catch (e) {
-                return {};
-            }
-        },
-        signale
-    });
+    const getSettings = () => {
+        try {
+            return JSON.parse(fs.readFileSync(settingsFile, "utf-8"));
+        } catch (e) {
+            return {};
+        }
+    };
+    const extensions = require("./main/extensions/service.js").setup({ getWindow: () => win, getSettings, signale, fontsDir, innerFontsDir });
+    rendererHost = require("./main/renderer-host.js").setup({ getWindow: () => win, getSettings, extensions, signale });
     require("./main/updater-service.js").setup({ getWindow: () => win, signale });
 
     createWindow(settings);
@@ -680,7 +679,7 @@ app.on('ready', async () => {
         fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
         fs.renameSync(tmp, snippetsFile);
     };
-    ipc.handle("snippets:list", e => fromWindow(e) ? readSnippets() : []);
+    ipc.handle("snippets:list", e => fromWindow(e) ? [...readSnippets(), ...extensions.snippets()] : []);
     ipc.handle("snippets:save", (e, snippet) => {
         if (!fromWindow(e) || !snippet || typeof snippet.command !== "string" || !snippet.command.trim()) return null;
         const clean = {
@@ -698,6 +697,28 @@ app.on('ready', async () => {
     ipc.handle("snippets:remove", (e, id) => {
         if (!fromWindow(e) || typeof id !== "string") return false;
         writeSnippets(readSnippets().filter(x => x.id !== id));
+        return true;
+    });
+
+    // ---- Runbooks: commands run step by step (see renderer/runbooks.js) ----
+    const { checkRunbook } = require("./main/extensions/package.js");
+    const runbooksFile = path.join(electron.app.getPath("userData"), "runbooks.json");
+    const readRunbooks = () => { try { return JSON.parse(fs.readFileSync(runbooksFile, "utf-8")); } catch (err) { return []; } };
+    const writeRunbooks = list => {
+        fs.writeFileSync(`${runbooksFile}.tmp`, JSON.stringify(list, null, 2));
+        fs.renameSync(`${runbooksFile}.tmp`, runbooksFile);
+    };
+    ipc.handle("runbooks:list", e => fromWindow(e) ? [...readRunbooks(), ...extensions.runbooks()] : []);
+    ipc.handle("runbooks:save", (e, runbook) => {
+        if (!fromWindow(e) || !runbook) return null;
+        const { id, ...rest } = runbook;
+        const clean = Object.assign({ id: typeof id === "string" && /^[\w-]{1,64}$/.test(id) ? id : `run-${require("crypto").randomUUID()}` }, checkRunbook(rest));
+        writeRunbooks([...readRunbooks().filter(x => x.id !== clean.id), clean]);
+        return clean;
+    });
+    ipc.handle("runbooks:remove", (e, id) => {
+        if (!fromWindow(e) || typeof id !== "string") return false;
+        writeRunbooks(readRunbooks().filter(x => x.id !== id));
         return true;
     });
 

@@ -104,7 +104,8 @@ ipc.once("getThemeOverride", (e, theme) => {
         window.settings.theme = theme;
         window.settings.nointroOverride = true;
     }
-    _loadTheme(host.readJson(path.join(themesDir, window.settings.theme + ".json")));
+    const { theme: themeData, fonts } = host.loadTheme(window.settings.theme);
+    _loadTheme(themeData, fonts);
 });
 ipc.send("getThemeOverride");
 // Same for keyboard override/hotswitch
@@ -140,7 +141,8 @@ function loadHangulFonts() {
 }
 
 // Load UI theme
-window._loadTheme = theme => {
+// fonts: font files of the extension the theme is from ({ file name: path })
+window._loadTheme = (theme, fonts = {}) => {
 
     if (document.querySelector("style.theming")) {
         document.querySelector("style.theming").remove();
@@ -149,7 +151,8 @@ window._loadTheme = theme => {
     // Load fonts. A font name becomes a file name, so it may not contain path characters.
     const fontFace = name => {
         if (!/^[\w .-]+$/.test(String(name)) || String(name).includes("..")) throw new Error(`Invalid font name in the theme: ${name}`);
-        const file = path.join(fontsDir, name.toLowerCase().replace(/ /g, "_") + ".woff2").replace(/\\/g, "/");
+        const fileName = name.toLowerCase().replace(/ /g, "_") + ".woff2";
+        const file = encodeURI((Object.hasOwn(fonts, fileName) ? fonts[fileName] : path.join(fontsDir, fileName)).replace(/\\/g, "/"));
         return new FontFace(name, `url("${file}")`);
     };
     let mainFont = fontFace(theme.cssvars.font_main);
@@ -478,7 +481,7 @@ async function initUI() {
     <section id="keyboard" style="opacity:0;">
     </section>`;
     window.keyboard = new Keyboard({
-        layout: path.join(keyboardsDir, settings.keyboard + ".json"),
+        layout: settings.keyboard,
         container: "keyboard"
     });
 
@@ -580,6 +583,8 @@ async function initUI() {
     window.transfersUi = new TransfersUi();
     const { ToolsUi } = require("./renderer/tools-ui.js");
     window.toolsUi = new ToolsUi();
+    const { ExtensionsUi } = require("./renderer/extensions-ui.js");
+    window.extensionsUi = new ExtensionsUi();
     const freshStart = (await window.exdex.sessions.list()).length === 0;
     await window.workspace.restore();
     window.applyLayoutMode(window.settings.layoutMode);
@@ -608,6 +613,7 @@ async function initUI() {
     await _delay(200);
 
     window.updateCheck = new UpdateChecker();
+    ExtensionsUi.resumeTrial();
 }
 
 window.themeChanger = theme => {
@@ -620,7 +626,7 @@ window.themeChanger = theme => {
 window.remakeKeyboard = layout => {
     document.getElementById("keyboard").innerHTML = "";
     window.keyboard = new Keyboard({
-        layout: path.join(keyboardsDir, layout + ".json" || settings.keyboard + ".json"),
+        layout: layout || settings.keyboard,
         container: "keyboard"
     });
     ipc.send("setKbOverride", layout);

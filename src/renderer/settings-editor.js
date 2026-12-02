@@ -21,6 +21,8 @@ window.openSettings = async () => {
         if (th === window.settings.theme) return;
         themes += `<option>${esc(th)}</option>`;
     });
+    host.extensionNames("keyboards").filter(kb => kb !== window.settings.keyboard).forEach(kb => { keyboards += `<option>${esc(kb)}</option>`; });
+    host.extensionNames("themes").filter(th => th !== window.settings.theme).forEach(th => { themes += `<option>${esc(th)}</option>`; });
     for (let i = 0; i < host.displays(); i++) {
         if (i !== window.settings.monitor) monitors += `<option>${i}</option>`;
     }
@@ -211,6 +213,14 @@ window.openSettings = async () => {
                         </select></td>
                     </tr>
                     <tr>
+                        <td>developerExtensions</td>
+                        <td>${_t("settings.developerExtensions")}</td>
+                        <td><select id="settingsEditor-developerExtensions">
+                            <option>${window.settings.developerExtensions === true}</option>
+                            <option>${window.settings.developerExtensions !== true}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
                         <td>hideDotfiles</td>
                         <td>${_t("settings.hideDotfiles")}</td>
                         <td><select id="settingsEditor-hideDotfiles">
@@ -250,6 +260,7 @@ window.openSettings = async () => {
             { label: _t("button.saveToDisk"), action: () => window.writeSettingsFile() },
             { label: _t("button.reloadUi"), action: () => window.location.reload(true) },
             { label: _t("button.restart"), action: () => host.window.relaunch() },
+            { label: _t("ext.title"), action: () => window.extensionsUi.open() },
             { label: _t("update.check"), action: () => { if (window.updateCheck) window.updateCheck.run(true); } }
         ]
     }, () => {
@@ -301,6 +312,7 @@ window.writeSettingsFile = () => {
         keepGeometry: (document.getElementById("settingsEditor-keepGeometry").value === "true"),
         excludeThreadsFromToplist: (document.getElementById("settingsEditor-excludeThreadsFromToplist").value === "true"),
         hideDotfiles: (document.getElementById("settingsEditor-hideDotfiles").value === "true"),
+        developerExtensions: (document.getElementById("settingsEditor-developerExtensions").value === "true"),
         reconnectOnStart: (document.getElementById("settingsEditor-reconnectOnStart").value === "true"),
         shellIntegration: (document.getElementById("settingsEditor-shellIntegration").value === "true"),
         fsListView: (document.getElementById("settingsEditor-fsListView").value === "true"),

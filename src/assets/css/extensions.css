@@ -1,0 +1,37 @@
+div#extensions {
+    width: 70vw;
+    max-width: 110vh;
+    font-family: var(--font_main);
+    font-size: 1.6vh;
+}
+div#extensions button,
+div#extensions input[type=text] {
+    font: inherit;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: none;
+    border: 0.15vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+    padding: 0.5vh 1vh;
+}
+div#extensions button { cursor: pointer; }
+div#extensions button:hover,
+div#extensions button:focus-visible { background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.2); }
+div#extensions .ext_tabs { display: flex; gap: 1vh; margin-bottom: 1.5vh; }
+div#extensions .ext_tabs button.active { background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.3); }
+div#extensions .ext_body { height: 52vh; overflow-y: auto; padding-right: 1vh; }
+div#extensions .ext_actions { margin: 1vh 0; }
+div#extensions .ext_actions input { width: 100%; box-sizing: border-box; }
+.ext_row {
+    display: flex;
+    justify-content: space-between;
+    gap: 2vh;
+    padding: 1vh 0;
+    border-bottom: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.3);
+}
+.ext_text { display: flex; flex-direction: column; gap: 0.3vh; overflow-wrap: anywhere; min-width: 0; }
+.ext_text small { opacity: 0.6; }
+.ext_text em { font-style: normal; color: var(--color_yellow); }
+.ext_buttons { display: flex; flex-direction: column; gap: 0.6vh; align-items: flex-end; flex-shrink: 0; }
+.ext_confirm { max-width: 80vh; font-family: var(--font_main); font-size: 1.6vh; }
+label.ext_field { display: flex; align-items: center; gap: 1vh; margin: 0.6vh 0; }
+label.ext_field span { width: 28vh; flex-shrink: 0; }
+label.ext_field input[type=text] { flex: 1; }

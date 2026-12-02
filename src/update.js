@@ -4,15 +4,14 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const https = require("https");
 const crypto = require("crypto");
+const fetcher = require("./shared/fetch.js");
 const signedList = require("./shared/signed-list.js");
 
 const REPO = "JinHo-von-Choi/exdexex";
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
 const USER_AGENT = "exDEXex-updater";
 const TIMEOUT_MS = 15000;
-const MAX_REDIRECTS = 5;
 
 // "0.1.10" > "0.1.9"; a pre-release ("0.2.0-pre") sorts before its release
 function compareVersions(a, b) {
@@ -31,9 +30,6 @@ function compareVersions(a, b) {
     return x.pre < y.pre ? -1 : 1;
 }
 
-// Requests follow HTTPS_PROXY / NO_PROXY (Node's built-in proxy support)
-const agent = new https.Agent({ proxyEnv: process.env });
-
 // Where the updater may connect: the release API, release downloads of this repository,
 // and the storage hosts GitHub redirects downloads to
 const API_PREFIX = `https://api.github.com/repos/${REPO}/releases/`;
@@ -47,37 +43,10 @@ function isAllowedUrl(url) {
     return url.startsWith(API_PREFIX) || url.startsWith(DOWNLOAD_PREFIX) || DOWNLOAD_HOSTS.includes(u.hostname);
 }
 
-function get(url, redirects = 0) {
-    return new Promise((resolve, reject) => {
-        if (!isAllowedUrl(url)) return reject(new Error(`Refusing to download from ${url}`));
-        const req = https.get(url, { agent, headers: { "User-Agent": USER_AGENT, "Accept": "application/vnd.github+json, */*" } }, res => {
-            if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location) {
-                res.resume();
-                if (redirects >= MAX_REDIRECTS) return reject(new Error("Too many redirects"));
-                return resolve(get(new URL(res.headers.location, url).toString(), redirects + 1));
-            }
-            if (res.statusCode !== 200) {
-                res.resume();
-                return reject(new Error(`HTTP ${res.statusCode} from ${new URL(url).host}`));
-            }
-            resolve(res);
-        });
-        req.setTimeout(TIMEOUT_MS, () => req.destroy(new Error("Connection timed out")));
-        req.on("error", reject);
-    });
-}
+const get = url => fetcher.get(url, isAllowedUrl, { timeoutMs: TIMEOUT_MS, headers: { "User-Agent": USER_AGENT, "Accept": "application/vnd.github+json, */*" } });
 
 // Body of a small download
-async function fetchBytes(url, max = 4 * 1024 * 1024) {
-    const parts = [];
-    let size = 0;
-    for await (const chunk of await get(url)) {
-        size += chunk.length;
-        if (size > max) throw new Error("The answer is too large");
-        parts.push(chunk);
-    }
-    return Buffer.concat(parts);
-}
+const fetchBytes = (url, max = 4 * 1024 * 1024) => fetcher.bytes(url, isAllowedUrl, max, { timeoutMs: TIMEOUT_MS, headers: { "User-Agent": USER_AGENT, "Accept": "application/vnd.github+json, */*" } });
 
 // Latest published release: { version, tag, url, assets: [{ name, size, url }] }
 async function fetchLatest() {

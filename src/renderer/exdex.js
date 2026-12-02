@@ -42,6 +42,8 @@ window.exdex = {
     transfers: bridge.transfers,
     tunnels: bridge.tunnels,
     snippets: bridge.snippets,
+    runbooks: bridge.runbooks,
+    extensions: bridge.extensions,
     // The SSH session whose server the HUD shows, or null for this computer
     telemetry: bridge.telemetry,
     update: bridge.update,

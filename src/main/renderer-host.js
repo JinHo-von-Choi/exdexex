@@ -15,7 +15,7 @@ const { fromWindow } = require("./sender.js");
 
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 
-function setup({ getWindow, getSettings, signale }) {
+function setup({ getWindow, getSettings, extensions, signale }) {
     const userData = app.getPath("userData");
     // Files the window may write besides the settings folder: those it read for editing
     const writable = new Set();
@@ -70,6 +70,10 @@ function setup({ getWindow, getSettings, signale }) {
         },
         displays: () => screen.getAllDisplays().length,
         isFullScreen: () => getWindow().isFullScreen(),
+        // Themes and keyboard layouts of extensions ("<extension id>/<name>")
+        extensionNames: kind => ["themes", "keyboards"].includes(kind) ? extensions.names(kind) : [],
+        extensionTheme: name => extensions.theme(str(name)),
+        extensionKeyboard: name => extensions.keyboard(str(name)),
         geoip: ip => geo ? geo.get(String(ip)) : null
     };
     const refuse = (kind, op) => signale.warn(`Refused ${kind} request "${String(op).slice(0, 40)}" from the window`);
