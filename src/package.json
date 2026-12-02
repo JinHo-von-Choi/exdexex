@@ -51,7 +51,7 @@
     "ssh2": "1.17.0",
     "systeminformation": "5.33.30",
     "tail": "2.2.4",
-    "username": "5.1.0",
+    "username": "7.0.0",
     "which": "2.0.2"
   },
   "optionalDependencies": {
