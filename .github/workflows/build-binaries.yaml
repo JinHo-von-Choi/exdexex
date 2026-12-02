@@ -106,6 +106,22 @@ jobs:
       run: |
         npm --prefix src ci --ignore-scripts --no-audit --no-fund
         npm --prefix src test
+    # A copy of the built app, with the test driver allowed
+    - name: Platform test
+      shell: bash
+      run: |
+        cp -r dist/win-unpacked test-app
+        node_modules/.bin/electron-fuses write --app test-app/exDEXex.exe EnableNodeCliInspectArguments=on
+        node --test tests/platform/app.test.js
+      env:
+        EXDEXEX_APP: ${{ github.workspace }}\test-app\exDEXex.exe
+        EXDEXEX_SHOTS: ${{ github.workspace }}
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: windows-screenshots
+        path: failure-*.png
+        if-no-files-found: ignore
     - uses: actions/upload-artifact@v4
       with:
         name: Windows-Installer
@@ -142,6 +158,22 @@ jobs:
       run: |
         npm --prefix src ci --ignore-scripts --no-audit --no-fund
         npm --prefix src test
+    # A copy of the built app, with the test driver allowed
+    - name: Platform test
+      run: |
+        cp -R dist/mac/exDEXex.app test.app
+        node_modules/.bin/electron-fuses write --app test.app EnableNodeCliInspectArguments=on
+        codesign --force --deep --sign - test.app
+        node --test tests/platform/app.test.js
+      env:
+        EXDEXEX_APP: ${{ github.workspace }}/test.app/Contents/MacOS/exDEXex
+        EXDEXEX_SHOTS: ${{ github.workspace }}
+    - uses: actions/upload-artifact@v4
+      if: failure()
+      with:
+        name: macos-screenshots
+        path: failure-*.png
+        if-no-files-found: ignore
     - uses: actions/upload-artifact@v4
       with:
         name: MacOS-Image
