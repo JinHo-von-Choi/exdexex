@@ -3,7 +3,16 @@
 const { deliver } = require("../renderer/paste.js");
 const { CommandBlocks } = require("../renderer/command-blocks.js");
 
+// Memory for images in all terminals together
+const IMAGE_MEMORY_MB = 128;
+
 class Terminal {
+    // Called when panes open and close
+    static shareImageMemory() {
+        const list = Object.values(window.term).filter(t => t && t.images);
+        for (const t of list) t.images.storageLimit = Math.max(8, Math.floor(IMAGE_MEMORY_MB / list.length));
+    }
+
     constructor(opts) {
         if (opts.role === "client") {
             if (!opts.parentId || !opts.sessionId) throw "Missing options";
@@ -12,6 +21,7 @@ class Terminal {
             const {FitAddon} = require("@xterm/addon-fit");
             const {WebglAddon} = require("@xterm/addon-webgl");
             const {Unicode11Addon} = require("@xterm/addon-unicode11");
+            const {ImageAddon} = require("@xterm/addon-image");
             const {SearchAddon} = require("@xterm/addon-search");
             const {WebLinksAddon} = require("@xterm/addon-web-links");
 
@@ -106,7 +116,8 @@ class Terminal {
                 allowProposedApi: true,
                 cols: 80,
                 rows: 24,
-                cursorBlink: window.theme.terminal.cursorBlink || true,
+                cursorBlink: !window.reducedMotion(),
+                screenReaderMode: window.settings.screenReaderMode === true,
                 cursorStyle: window.theme.terminal.cursorStyle || "block",
                 allowTransparency: window.theme.terminal.allowTransparency || false,
                 fontFamily: `${window.theme.terminal.fontFamily || "Fira Mono"}, "exDEXex Hangul Mono"`,
@@ -166,6 +177,17 @@ class Terminal {
             // Wide characters (Hangul, CJK, emoji) take two cells as in current terminals
             this.term.loadAddon(new Unicode11Addon());
             this.term.unicode.activeVersion = "11";
+
+            // Images in the output (Sixel and the iTerm2 protocol). The memory limit is shared
+            // by all panes.
+            if (window.settings.inlineImages !== false) {
+                try {
+                    this.images = new ImageAddon({ storageLimit: IMAGE_MEMORY_MB, pixelLimit: 8 * 1024 * 1024 });
+                    this.term.loadAddon(this.images);
+                } catch (e) {
+                    console.warn("Terminal: images unavailable", e);
+                }
+            }
 
             this.search = new SearchAddon();
             this.term.loadAddon(this.search);

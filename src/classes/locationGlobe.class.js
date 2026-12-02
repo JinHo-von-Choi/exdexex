@@ -62,7 +62,7 @@ class LocationGlobe {
                             // We probably got caught in a theme change. Print it out but everything should keep running fine.
                             console.warn(e);
                         }
-                    }, 1000 / 30);
+                    }, window.reducedMotion() ? 2000 : 1000 / 30);
                 }
             };
             this.globe.init(window.theme.colors.light_black, () => {

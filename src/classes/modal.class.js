@@ -54,8 +54,12 @@ class Modal {
             <div class="modal_buttons"></div>
         </div>`;
 
+        const focusedBefore = document.activeElement;
         this.close = () => {
+            if (this.closed) return;
+            this.closed = true;
             let modalElement = document.getElementById("modal_"+this.id);
+            const hadFocus = modalElement.contains(document.activeElement) || document.activeElement === document.body;
             modalElement.setAttribute("class", "modal_popup "+this.type+" blink");
             window.audioManager.denied.play();
             setTimeout(() => {
@@ -66,6 +70,8 @@ class Modal {
             if (typeof this.onclose === "function") {
                 this.onclose();
             }
+            if (hadFocus && (modalElement.contains(document.activeElement) || document.activeElement === document.body)
+                && focusedBefore && focusedBefore.isConnected) focusedBefore.focus();
         };
 
         this.focus = () => {
@@ -85,6 +91,24 @@ class Modal {
         let tmp = document.createElement("div");
         tmp.innerHTML = DOMstring;
         let element = tmp.firstChild;
+        element.setAttribute("role", this.type === "warning" || this.type === "error" ? "alertdialog" : "dialog");
+        element.setAttribute("aria-label", element.querySelector("h1").textContent);
+        element.tabIndex = -1;
+        // The focus goes into the window, and back to where it was when it closes
+        element.addEventListener("keydown", e => {
+            if (e.key === "Escape" && !e.defaultPrevented) {
+                e.stopPropagation();
+                this.close();
+            } else if (e.key === "Tab") {
+                const list = [...element.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")].filter(x => !x.disabled && x.tabIndex >= 0 && x.offsetParent !== null);
+                if (!list.length) return;
+                const i = list.indexOf(document.activeElement);
+                if (e.shiftKey ? i <= 0 : i === list.length - 1) {
+                    e.preventDefault();
+                    list[e.shiftKey ? list.length - 1 : 0].focus();
+                }
+            }
+        });
 
         // Button actions are functions, attached as listeners (no inline handlers)
         const buttonRow = element.querySelector("div.modal_buttons");
@@ -116,6 +140,7 @@ class Modal {
         window.modals[this.id] = this;
         document.body.appendChild(element);
         this.focus();
+        element.focus({ preventScroll: true });
 
         // Allow dragging the modal around
         let draggedModal = document.getElementById(`modal_${this.id}`);

@@ -101,8 +101,6 @@ class Widgets {
         if (!msg || typeof msg !== "object") return;
         if (msg.type === "pong") {
             run.answered = performance.now();
-        } else if (msg.type === "leave") {
-            if (window.focusArea) window.focusArea(msg.back === true ? -1 : 1);
         } else if (msg.type === "notify" && run.widget.permissions.includes("notify")) {
             if (performance.now() - run.notified < NOTIFY_MS && run.notified) return;
             run.notified = performance.now();

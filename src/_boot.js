@@ -120,6 +120,8 @@ const DEFAULT_SHORTCUTS = [
     { type: "app", trigger: "Ctrl+Shift+Up", action: "BLOCK_PREVIOUS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+Down", action: "BLOCK_NEXT", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+X", action: "BLOCK_FAILED", enabled: true },
+    { type: "app", trigger: "Ctrl+F6", action: "FOCUS_NEXT_AREA", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+F6", action: "FOCUS_PREVIOUS_AREA", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+A", action: "EXTENSIONS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },

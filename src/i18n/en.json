@@ -512,5 +512,10 @@
     "widgets.slot.mod_netstat": "instead of network status",
     "widgets.slot.mod_cpuinfo": "instead of CPU usage",
     "widgets.slot.mod_ramwatcher": "instead of memory",
-    "widgets.slot.mod_toplist": "instead of top processes"
+    "widgets.slot.mod_toplist": "instead of top processes",
+    "settings.screenReaderMode": "Make the terminal output readable for screen readers",
+    "settings.reduceMotion": "Fewer animations (also follows the system setting)",
+    "settings.inlineImages": "Show images in the terminal output (Sixel, iTerm2)",
+    "shortcuts.action.FOCUS_NEXT_AREA": "Move the focus to the next area: terminal, tabs, recent commands, files, widgets.",
+    "shortcuts.action.FOCUS_PREVIOUS_AREA": "Move the focus to the previous area."
 }

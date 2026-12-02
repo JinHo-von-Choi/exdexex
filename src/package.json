@@ -27,6 +27,7 @@
   "homepage": "https://github.com/JinHo-von-Choi/exdexex#readme",
   "dependencies": {
     "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-image": "0.9.0",
     "@xterm/addon-ligatures": "0.10.0",
     "@xterm/addon-search": "0.16.0",
     "@xterm/addon-serialize": "0.14.0",

@@ -2,6 +2,7 @@
 // globals because the scripts and the HTML they build refer to them by name.
 require("./exdex.js");
 require("./notice.js");
+require("./areas.js");
 
 const classes = [
     require("../classes/modal.class.js"),

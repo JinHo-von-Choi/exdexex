@@ -221,6 +221,30 @@ window.openSettings = async () => {
                         </select></td>
                     </tr>
                     <tr>
+                        <td>screenReaderMode</td>
+                        <td>${_t("settings.screenReaderMode")}</td>
+                        <td><select id="settingsEditor-screenReaderMode">
+                            <option>${window.settings.screenReaderMode === true}</option>
+                            <option>${window.settings.screenReaderMode !== true}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
+                        <td>reduceMotion</td>
+                        <td>${_t("settings.reduceMotion")}</td>
+                        <td><select id="settingsEditor-reduceMotion">
+                            <option>${window.settings.reduceMotion === true}</option>
+                            <option>${window.settings.reduceMotion !== true}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
+                        <td>inlineImages</td>
+                        <td>${_t("settings.inlineImages")}</td>
+                        <td><select id="settingsEditor-inlineImages">
+                            <option>${window.settings.inlineImages !== false}</option>
+                            <option>${window.settings.inlineImages === false}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
                         <td>hideDotfiles</td>
                         <td>${_t("settings.hideDotfiles")}</td>
                         <td><select id="settingsEditor-hideDotfiles">
@@ -312,6 +336,9 @@ window.writeSettingsFile = () => {
         keepGeometry: (document.getElementById("settingsEditor-keepGeometry").value === "true"),
         excludeThreadsFromToplist: (document.getElementById("settingsEditor-excludeThreadsFromToplist").value === "true"),
         hideDotfiles: (document.getElementById("settingsEditor-hideDotfiles").value === "true"),
+        screenReaderMode: (document.getElementById("settingsEditor-screenReaderMode").value === "true"),
+        reduceMotion: (document.getElementById("settingsEditor-reduceMotion").value === "true"),
+        inlineImages: (document.getElementById("settingsEditor-inlineImages").value === "true"),
         developerExtensions: (document.getElementById("settingsEditor-developerExtensions").value === "true"),
         reconnectOnStart: (document.getElementById("settingsEditor-reconnectOnStart").value === "true"),
         shellIntegration: (document.getElementById("settingsEditor-shellIntegration").value === "true"),

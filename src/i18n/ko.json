@@ -512,5 +512,10 @@
     "widgets.slot.mod_netstat": "네트워크 상태 자리",
     "widgets.slot.mod_cpuinfo": "CPU 사용량 자리",
     "widgets.slot.mod_ramwatcher": "메모리 자리",
-    "widgets.slot.mod_toplist": "상위 프로세스 자리"
+    "widgets.slot.mod_toplist": "상위 프로세스 자리",
+    "settings.screenReaderMode": "터미널 출력을 스크린리더가 읽을 수 있게 하기",
+    "settings.reduceMotion": "애니메이션 줄이기(시스템 설정도 따름)",
+    "settings.inlineImages": "터미널 출력에 이미지 표시(Sixel, iTerm2)",
+    "shortcuts.action.FOCUS_NEXT_AREA": "다음 영역으로 이동합니다(터미널, 탭, 최근 명령, 파일, 위젯).",
+    "shortcuts.action.FOCUS_PREVIOUS_AREA": "이전 영역으로 이동합니다."
 }

@@ -37,6 +37,8 @@ class CommandList {
             });
             tr.append(...cells);
             tr.title = block.command;
+            tr.setAttribute("role", "button");
+            tr.setAttribute("aria-label", [block.command, failed ? _t("blocks.exit", { code: block.exit }) : ""].filter(Boolean).join(", "));
             tr.addEventListener("click", () => {
                 term.blocks.scrollTo(block);
                 term.term.focus();

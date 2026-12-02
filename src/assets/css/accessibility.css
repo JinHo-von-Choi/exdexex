@@ -1,0 +1,30 @@
+/* Keyboard focus */
+#main_shell_tabs > li:focus-visible,
+#mod_commandlist tr:focus-visible,
+#fs_disp_container > div:focus-visible,
+div.widget_box iframe:focus-visible,
+div.modal_popup button:focus-visible {
+    outline: 0.25vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+    outline-offset: -0.25vh;
+}
+
+/* Only for screen readers */
+#announcer {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
+
+/* Animations end at once; they still set the final state of what they move */
+html.reduce_motion *,
+html.reduce_motion *::before,
+html.reduce_motion *::after {
+    animation-duration: 0.01s !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+    scroll-behavior: auto !important;
+}

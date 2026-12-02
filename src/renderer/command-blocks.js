@@ -94,6 +94,7 @@ class CommandBlocks {
                 block.end = this.term.registerMarker(0);
                 block.endX = buffer.cursorX;
                 this._decorate(block);
+                if (block.exit && window.settings.screenReaderMode === true) window.announce(_t("blocks.exit", { code: block.exit }));
                 this.onChange();
                 break;
             }

@@ -173,9 +173,12 @@ class Workspace {
 
     _renderTabBar() {
         this.tabsEl.innerHTML = "";
+        this.tabsEl.setAttribute("role", "tablist");
         this.tabs.forEach((tab, i) => {
             const li = document.createElement("li");
             li.className = i === this.active ? "active" : "";
+            li.setAttribute("role", "tab");
+            li.setAttribute("aria-selected", String(i === this.active));
             li.draggable = true;
             li.dataset.index = i;
             li.innerHTML = `<p><span class="tab_color"></span><span class="tab_title"></span><span class="tab_close">×</span></p>`;
@@ -199,6 +202,8 @@ class Workspace {
         const add = document.createElement("li");
         add.className = "tab_new";
         add.title = _t("terminal.newTab");
+        add.setAttribute("role", "button");
+        add.setAttribute("aria-label", _t("terminal.newTab"));
         add.innerHTML = `<p>+</p>`;
         add.addEventListener("click", () => this.newTab());
         this.tabsEl.append(add);
@@ -294,6 +299,7 @@ class Workspace {
             onUserInput: data => this._broadcastInput(node.pane, data)
         });
         window.term[node.pane] = term;
+        Terminal.shareImageMemory();
         term.onprocesschange = name => {
             term.processName = name;
             const t = this._tabOfPane(node.pane);
@@ -342,7 +348,10 @@ class Workspace {
         if (window.audioManager && index !== this.active) window.audioManager.folder.play();
         this.active = index;
         const tab = this.tabs[index];
-        Array.from(this.tabsEl.children).forEach((li, i) => li.classList.toggle("active", i === index));
+        Array.from(this.tabsEl.children).forEach((li, i) => {
+            li.classList.toggle("active", i === index);
+            if (li.getAttribute("role") === "tab") li.setAttribute("aria-selected", String(i === index));
+        });
         this._updateClasses();
         const panes = this._panesOf(tab.root);
         this.focusPane(panes.some(n => n.pane === tab.focus) ? tab.focus : panes[0].pane);
@@ -520,6 +529,7 @@ class Workspace {
             window.exdex.sessions.forget(node.session);
             term.term.dispose();
             delete window.term[paneId];
+            Terminal.shareImageMemory();
         }
         if (!ended) window.exdex.sessions.close(node.session);
         const el = this.paneEls.get(paneId);

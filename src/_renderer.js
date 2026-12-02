@@ -91,6 +91,8 @@ const args = host.cliArgs().then(args => {
     } else {
         window.settings.nointroOverride = false;
     }
+    window.applyReducedMotion();
+    if (window.reducedMotion()) window.settings.nointroOverride = true;
     if (args.includes("--nocursor")) {
         window.settings.nocursorOverride = true;
     } else {
@@ -590,6 +592,8 @@ async function initUI() {
     window.applyLayoutMode(window.settings.layoutMode);
     // Prevent losing hardware keyboard focus on the terminal when using touch keyboard
     window.onmouseup = e => {
+        // Not when something else was clicked to be used with the keyboard
+        if (!e.target.closest || !e.target.closest("#keyboard, #main_shell_innercontainer")) return;
         if (window.keyboard.linkedToTerm && window.term[window.currentTerm]) window.term[window.currentTerm].term.focus();
     };
     if (freshStart) {

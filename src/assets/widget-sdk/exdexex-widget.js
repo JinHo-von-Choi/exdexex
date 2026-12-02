@@ -61,11 +61,4 @@
         port = e.ports[0];
         port.onmessage = m => receive(m.data);
     });
-    // F6 leaves the widget, as everywhere in the interface
-    window.addEventListener("keydown", e => {
-        if (e.key === "F6" && port) {
-            e.preventDefault();
-            port.postMessage({ type: "leave", back: e.shiftKey });
-        }
-    });
 })();
