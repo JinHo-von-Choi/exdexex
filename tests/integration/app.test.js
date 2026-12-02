@@ -139,7 +139,7 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         await page.locator("#host_panel button", { hasText: T["ssh.importConfig"] }).click();
         const result = modal(T["ssh.importTitle"]);
         await result.waitFor();
-        assert.match(await result.innerText(), /2 hosts added/);
+        assert.match(await result.innerText(), /3 hosts added/);
         await result.locator(".modal_buttons button").last().click();
         await page.evaluate(() => window.sshUi.close());
     });
@@ -160,6 +160,20 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         await typeInTerminal("hostname");
         await waitForText(/^exdexex-it-target$/m);
         target = await page.evaluate(() => window.workspace.focusedNode().session);
+    });
+
+    await t.test("ProxyJump with two hosts passes both", async () => {
+        const before = await tabs();
+        await openHost("it-two-hops");
+        await answerPrompts(async () => (await tabs()) > before && /tester@exdexex-it-target:~\$/.test(await terminalText()), "test-password");
+        await typeInTerminal("echo from_${SSH_CONNECTION%% *}");
+        await waitForText(/^from_127\.0\.0\.1$/m);
+        await page.evaluate(() => window.workspace.closeFocusedPane());
+        await page.waitForFunction(s => window.workspace.focusedNode(), null);
+        await page.evaluate(s => {
+            const i = window.workspace.tabs.findIndex(x => window.workspace._panesOf(x.root).some(n => n.session === s));
+            window.workspace.focusTab(i);
+        }, target);
     });
 
     await t.test("SFTP upload and download keep the file content", async () => {
@@ -332,7 +346,7 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         await page.evaluate(async () => {
             const info = await window.exdex.extensions.openFile();
             await window.exdex.extensions.install(info.sha256);
-            await window.widgets.place("example.server-load/load", "mod_globe");
+            await window.widgets.place("exdexex.server-load/load", "mod_globe");
         });
         await page.evaluate(p => window.workspace.focusPane(p) || window.workspace.focusTab(window.workspace.tabs.findIndex(x => window.workspace._panesOf(x.root).some(n => n.pane === p))), pane);
         const end = Date.now() + 20000;

@@ -1,0 +1,19 @@
+{
+  "id": "exdexex.server-basics",
+  "name": "Server basics",
+  "version": "1.0.0",
+  "publisher": "exDEXex",
+  "description": "Commands for a first look at a Linux server, and a runbook that restarts a service.",
+  "license": "CC0-1.0",
+  "engines": {
+    "exdexex": ">=0.10.0"
+  },
+  "contributes": {
+    "snippets": [
+      "snippets.json"
+    ],
+    "runbooks": [
+      "runbooks/restart-service.json"
+    ]
+  }
+}

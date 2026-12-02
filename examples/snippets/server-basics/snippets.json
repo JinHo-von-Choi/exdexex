@@ -1,0 +1,45 @@
+[
+  {
+    "name": "Disk space",
+    "command": "df -h",
+    "tags": [
+      "disk"
+    ]
+  },
+  {
+    "name": "Largest folders here",
+    "command": "du -xh --max-depth=1 . 2>/dev/null | sort -h | tail -15",
+    "tags": [
+      "disk"
+    ]
+  },
+  {
+    "name": "Failed services",
+    "command": "systemctl --failed",
+    "tags": [
+      "systemd"
+    ]
+  },
+  {
+    "name": "Log of a service",
+    "command": "journalctl -u {{service}} -n 100 --no-pager",
+    "tags": [
+      "systemd",
+      "log"
+    ]
+  },
+  {
+    "name": "Listening ports",
+    "command": "ss -tlnp",
+    "tags": [
+      "network"
+    ]
+  },
+  {
+    "name": "Who is signed in",
+    "command": "w",
+    "tags": [
+      "users"
+    ]
+  }
+]

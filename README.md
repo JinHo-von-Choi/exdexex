@@ -6,16 +6,21 @@ exDEXex is a fullscreen terminal emulator and system monitor with a sci-fi inter
 
 ## History
 
-The interface goes back to [DEX-UI](https://github.com/seenaburns/dex-ui) by Seena Burns, a design study modeled on the screens of the film TRON: Legacy. In 2017 [Squared](https://github.com/GitSquared) turned the idea into an everyday terminal application, [eDEX-UI](https://github.com/GitSquared/edex-ui). After eDEX-UI was archived, [andreas-hartmann](https://github.com/andreas-hartmann) continued it as [xDEX-UI](https://github.com/andreas-hartmann/xdex-ui). exDEXex is a fork of xDEX-UI. It adds split panes, an SSH workbench, a Korean interface, in-app updates and a window that runs without Node.js access.
+The interface goes back to [DEX-UI](https://github.com/seenaburns/dex-ui) by Seena Burns, a design study modeled on the screens of the film TRON: Legacy. In 2017 [Squared](https://github.com/GitSquared) turned the idea into an everyday terminal application, [eDEX-UI](https://github.com/GitSquared/edex-ui). After eDEX-UI was archived, [andreas-hartmann](https://github.com/andreas-hartmann) continued it as [xDEX-UI](https://github.com/andreas-hartmann/xdex-ui). exDEXex is a fork of xDEX-UI. It adds split panes, an SSH workbench, a Korean interface, in-app updates, extensions and a window that runs without Node.js access.
 
 ## Features
 
 - Terminal with tabs and split panes. Programs such as `vim`, `htop` and `less` work as in any terminal emulator.
 - Panels for CPU, memory, processes and network traffic, and a globe that shows where your connections go.
 - SSH workbench: saved hosts, jump hosts, an SFTP file panel, port forwarding (`-L`, `-R`, `-D`) and command snippets. While an SSH pane has the focus, the panels show that server.
+- Commands shown as blocks: exit code, run time, a list of recent commands, copying one command's output.
+- Lost SSH connections come back in the same pane, also inside a `tmux` or `zellij` session.
+- Extensions: themes, keyboards, snippets, runbooks and HUD widgets from a signed catalog.
+- Images in the terminal (Sixel and the iTerm2 protocol).
 - A file panel that follows the directory of the shell.
 - On-screen keyboard and touch screen support.
-- 21 themes, keyboard layouts, custom CSS and sound effects.
+- Keyboard control of the whole interface, screen reader mode, reduced motion and a high contrast theme.
+- 22 themes, keyboard layouts, custom CSS and sound effects.
 - Interface in English and Korean.
 
 ## Download
@@ -28,7 +33,12 @@ Get the latest version from [Releases](https://github.com/JinHo-von-Choi/exdexex
 | Windows (x64) | `exDEXex-Windows-x64.exe` installer |
 | macOS (x64) | `exDEXex-macOS-x64.dmg` disk image |
 
-The files are not code-signed. Windows and macOS warn about this on the first start. To run the AppImage, make it executable first: `chmod +x exDEXex-Linux-*.AppImage`.
+The files are not code-signed, so Windows and macOS warn on the first start:
+
+- **macOS**: move exDEXex to Applications and open it once. Then open System Settings → Privacy & Security, scroll down and choose **Open Anyway**. On Apple silicon it runs with Rosetta 2.
+- **Windows**: choose **More info**, then **Run anyway**.
+
+To run the AppImage, make it executable first: `chmod +x exDEXex-Linux-*.AppImage`.
 
 Builds of every commit are on [GitHub Actions](https://github.com/JinHo-von-Choi/exdexex/actions), under the artifacts of each run.
 
@@ -43,7 +53,8 @@ Settings are stored in `~/.config/exDEXex/` on Linux, `%APPDATA%\exDEXex` on Win
 | `hosts.json` | Saved SSH hosts and their tunnels, without passwords |
 | `vault.secrets.enc` | Saved SSH passwords and key passphrases, encrypted |
 | `known_hosts` | Host keys you trusted in exDEXex |
-| `snippets.json` | Command snippets |
+| `snippets.json`, `runbooks.json` | Command snippets and runbooks |
+| `extensions/`, `extensions.json` | Installed extensions |
 | `workspace.json` | Tabs and panes, restored at the next start |
 | `themes/`, `keyboards/` | Themes and on-screen keyboard layouts |
 
@@ -63,24 +74,42 @@ If something goes wrong, check whether it still happens with default settings: m
 | `Ctrl+Shift+M` | Screen layout: full HUD, workbench (no on-screen keyboard), zen (terminal only) |
 | `Ctrl+Shift+O` / `Ctrl+Shift+J` | Search the saved hosts and connect / host list |
 | `Ctrl+Shift+R` | Port forwarding |
-| `Ctrl+Shift+U` | Command snippets |
+| `Ctrl+Shift+U` / `Ctrl+Shift+Q` | Command snippets / runbooks |
+| `Ctrl+Shift+↑` / `Ctrl+Shift+↓` | Previous / next command in the terminal |
+| `Ctrl+Shift+X` | Last failed command |
+| `Ctrl+Shift+A` | Extensions |
+| `Ctrl+F6` / `Ctrl+Shift+F6` | Next / previous area: terminal, tabs, recent commands, files, widgets |
 | `Ctrl+Shift+G` | Search the terminal output |
 
-**Hosts.** Add hosts in the host list, or import them from `~/.ssh/config` (`Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`). exDEXex signs in with the SSH agent, key files or a password. A new host key is shown with its fingerprint before you trust it. If a server's key changes, exDEXex does not connect until you type `yes` to accept the new key. `~/.ssh/known_hosts` is read but never changed.
+**Hosts.** Add hosts in the host list, or import them from `~/.ssh/config` (`Host`, `HostName`, `Port`, `User`, `IdentityFile`, `ProxyJump`). A host can pass several jump hosts in order. exDEXex signs in with the SSH agent, key files or a password. A new host key is shown with its fingerprint before you trust it. If a server's key changes, exDEXex does not connect until you type `yes` to accept the new key. `~/.ssh/known_hosts` is read but never changed.
 
 **Saved secrets.** Passwords and passphrases you choose to remember are encrypted with AES-256-GCM. The key is protected by the system keyring (Windows, macOS, GNOME Keyring or KWallet). Without a keyring, exDEXex asks for a master password the first time a saved secret is needed. The secrets lock again after 30 minutes without use. **Export vault** and **Import vault** in the host list move hosts and secrets to another computer in a `.exdexvault` file, protected by a password you choose for the file.
 
-**Files.** While an SSH pane has the focus, the file panel shows the server's files over SFTP. Click a text file to edit it. Right click a file to download, rename, change permissions or delete it. Drop files on the panel to upload them. The panel follows the shell's directory when the shell reports it. For bash, add this line to `~/.bashrc` on the server:
+**Files.** While an SSH pane has the focus, the file panel shows the server's files over SFTP. Click a text file to edit it. Right click a file to download, rename, change permissions or delete it. Drop files on the panel to upload them. The panel follows the shell's directory when the server has the shell integration.
 
-```sh
-PROMPT_COMMAND='printf "\033]7;file://%s%s\033\\" "$HOSTNAME" "$PWD"'
-```
+**Shell integration.** Local bash (4.4 or later), zsh, fish and PowerShell report their commands to the terminal by themselves. Your startup files are read as usual. Turn it off with `"shellIntegration": false`. For a server, connect to it, then press **Shell integration** in the host list. It shows the files it changes and can be removed the same way. Commands inside `tmux` or `zellij` are not shown as blocks.
+
+**Reconnecting.** When a connection is lost, the pane stays and connects again by itself. If signing in needs your input, press Enter. Tunnels and the file panel come back too. With **Attach to session** in a host's settings, programs on the server keep running meanwhile. `"reconnectOnStart": false` keeps SSH panes of the last run unconnected until you press Enter.
+
+**Pasting.** Control characters are removed from pasted text. Several lines are shown first when they could run at once, when they go to several panes, or when the host has the tag `production`. Links that programs put into their output show their real address before they open.
+
+**Runbooks.** A runbook is a list of steps. Each step runs when you press its button, always in the pane where you started the runbook.
+
+**Sync.** Choose a folder under **Sync** in the settings, for example of Syncthing or a cloud drive. Hosts, snippets and runbooks are then the same on all computers that use it. Passwords and key paths are never shared. If a sync changes the address of a host, exDEXex asks before it signs in.
 
 **Port forwarding.** Tunnels are saved with a host and started in the port forwarding window: local (`-L`), remote (`-R`) and SOCKS5 (`-D`, without authentication). They listen on `127.0.0.1` unless you choose another address and confirm it. A tunnel keeps running after its pane is closed.
 
+## Extensions
+
+Open the extensions window with `Ctrl+Shift+A`. **Browse** shows the [catalog](https://github.com/JinHo-von-Choi/exdexex-catalog). **Share** makes a package from your own theme, snippets and runbooks.
+
+Themes, keyboards, snippets and runbooks contain no code. Widgets do: each runs in a process of its own, sees only what you allow, and has no network access. The catalog is signed, and packages that turn out to be harmful are turned off. Start with `--disable-extensions` to run without extensions.
+
+A team can share packages in a folder of its own, for example a clone of a private repository: set `teamFolder` and `teamKey` in the settings. [docs/extensions.md](docs/extensions.md) explains how to make packages, widgets and team folders.
+
 ## Updates
 
-exDEXex checks for a new release at start and offers to install it. **Check for updates** in the settings window checks on demand. The download is verified against the SHA-256 digest published with the release, then:
+exDEXex checks for a new release at start and offers to install it. **Check for updates** in the settings window checks on demand. An update is installed only when it is newer, its list of files has a valid signature, and the file matches the list. Then:
 
 - `.deb`: installs the package after asking for the administrator password, and restarts.
 - AppImage: replaces the AppImage file with the new version and restarts.
@@ -129,7 +158,10 @@ tests/integration/setup.sh /tmp/exdexex-it              # two SSH servers in Doc
 EXDEXEX_APP=/opt/exDEXex/exdexex EXDEXEX_IT_WORK=/tmp/exdexex-it \
     xvfb-run -a npm run test-integration                # drives the installed app
 tests/integration/teardown.sh
+node tools/latency.js                                   # input latency of the terminal
 ```
+
+Release builds switch off the interface the integration test uses. To test an installed package, allow it in that copy first: `sudo node_modules/.bin/electron-fuses write --app /opt/exDEXex/exdexex EnableNodeCliInspectArguments=on`
 
 Build packages with `npm install`, then `npm run build-linux`, `build-windows` or `build-darwin`. Native modules can only be built for the system you build on. The results are in `dist/`. For Linux packages that run on Ubuntu 22.04 and later, build inside Ubuntu 22.04:
 

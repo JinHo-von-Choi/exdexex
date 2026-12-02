@@ -1,0 +1,28 @@
+{
+  "name": "Restart a service",
+  "description": "Looks at a systemd service, restarts it and checks its log.",
+  "inputs": [
+    {
+      "name": "service",
+      "label": "Service name"
+    }
+  ],
+  "steps": [
+    {
+      "description": "Look at the state",
+      "command": "systemctl status --no-pager {{service}}"
+    },
+    {
+      "description": "Restart the service",
+      "command": "sudo systemctl restart {{service}}"
+    },
+    {
+      "description": "Check that it runs",
+      "command": "systemctl is-active {{service}}"
+    },
+    {
+      "description": "Read its latest log",
+      "command": "journalctl -u {{service}} -n 30 --no-pager"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "exdexex.amber",
+  "name": "Amber",
+  "version": "1.0.0",
+  "publisher": "exDEXex",
+  "description": "The warm light of an old monochrome monitor.",
+  "license": "CC0-1.0",
+  "engines": {
+    "exdexex": ">=0.10.0"
+  },
+  "contributes": {
+    "themes": [
+      {
+        "name": "Amber",
+        "file": "themes/amber.json"
+      }
+    ]
+  }
+}

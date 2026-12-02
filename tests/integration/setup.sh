@@ -35,6 +35,10 @@ Host it-target
     HostName exdexex-it-target
     User tester
     ProxyJump it-bastion
+Host it-two-hops
+    HostName 127.0.0.1
+    User tester
+    ProxyJump it-bastion, it-target
 EOF
 
 # Downloads go to ~/Downloads of the test home
