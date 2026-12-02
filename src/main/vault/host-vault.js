@@ -59,6 +59,8 @@ function cleanHost(h) {
         group: str(h.group, 60),
         tags: Array.isArray(h.tags) ? h.tags.map(t => str(t, 30)).filter(Boolean).slice(0, 20) : [],
         color: COLORS.includes(h.color) ? h.color : null,
+        // Set when a sync changed where this entry leads; asked about before signing in
+        addressChangedFrom: str(h.addressChangedFrom, 400) || null,
         telemetry: h.telemetry !== false,
         legacyAlgorithms: h.legacyAlgorithms === true,
         tunnels: Array.isArray(h.tunnels) ? h.tunnels.map(cleanTunnel).filter(Boolean).slice(0, 32) : []
@@ -120,6 +122,46 @@ class HostVault {
         else this.hosts.push(host);
         this._writeHosts();
         return host;
+    }
+
+    // ---- Sync (see main/sync.js) ----
+
+    // What is shared of the hosts: nothing that only makes sense, or is only safe, here
+    sharedList() {
+        return this.hosts.map(h => {
+            const { identityFiles, forwardAgent, addressChangedFrom, ...rest } = h;
+            return Object.assign(rest, { tunnels: h.tunnels.map(({ autoStart, ...t }) => t) });
+        });
+    }
+
+    // A host from another computer. Local choices stay; a changed way to the host is
+    // remembered, so its saved secrets are not used for another server without a question.
+    putShared(value) {
+        const old = this.get(value.id);
+        const host = cleanHost(Object.assign({}, value, {
+            identityFiles: old ? old.identityFiles : [],
+            forwardAgent: old ? old.forwardAgent : false,
+            addressChangedFrom: null,
+            tunnels: (Array.isArray(value.tunnels) ? value.tunnels : []).map(t => Object.assign({}, t, {
+                autoStart: Boolean(old && t && old.tunnels.some(o => o.autoStart && o.id === t.id && o.bindHost === t.bindHost && o.bindPort === t.bindPort && o.dstHost === t.dstHost && o.dstPort === t.dstPort && o.type === t.type))
+            }))
+        }));
+        if (host.id !== value.id) throw new Error("The id is not valid");
+        const way = h => `${h.username ? h.username + "@" : ""}${h.hostname}:${h.port}${h.jumpHostIds.length || h.jumpHostId ? ` via ${(h.jumpHostIds.length ? h.jumpHostIds : [h.jumpHostId]).map(id => (this.get(id) || { label: id }).label).join(", ")}` : ""}`;
+        if (old) host.addressChangedFrom = old.addressChangedFrom || (way(old) !== way(host) ? way(old) : null);
+        if (host.addressChangedFrom === way(host)) host.addressChangedFrom = null;
+        const i = this.hosts.findIndex(h => h.id === host.id);
+        if (i >= 0) this.hosts[i] = host;
+        else this.hosts.push(host);
+        this._writeHosts();
+    }
+
+    // The user agreed to the changed address
+    confirmAddress(id) {
+        const h = this.get(id);
+        if (!h || !h.addressChangedFrom) return;
+        h.addressChangedFrom = null;
+        this._writeHosts();
     }
 
     remove(id) {

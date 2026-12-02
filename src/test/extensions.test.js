@@ -8,7 +8,7 @@ const zlib = require("zlib");
 const { zip, unzip, crc32 } = require("../shared/zip.js");
 const { readPackage, checkTheme, checkKeyboard } = require("../main/extensions/package.js");
 const { ExtensionManager } = require("../main/extensions/manager.js");
-const { openIndex } = require("../main/extensions/catalog.js");
+const { openIndex, TeamCatalog } = require("../main/extensions/catalog.js");
 const { sign } = require("../shared/signed-list.js");
 
 const tron = JSON.parse(fs.readFileSync(path.join(__dirname, "../assets/themes/tron.json"), "utf8"));
@@ -116,6 +116,32 @@ test("a catalog is accepted only when signed and not older than the last one", (
     assert.throws(() => openIndex(data, sig, 8, keys), /older/);
     assert.throws(() => openIndex(Buffer.from(data.toString().replace("7", "9")), sig, 0, keys), /signature/);
     assert.throws(() => openIndex(data, sig, 0), /signature/, "the keys of the app did not sign it");
+});
+
+test("a team folder works with the team's key only and without leaving the folder", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exdexex-team-"));
+    try {
+        const k = crypto.generateKeyPairSync("ed25519");
+        fs.writeFileSync(path.join(dir, "key.pem"), k.privateKey.export({ format: "pem", type: "pkcs8" }));
+        const team = path.join(dir, "team");
+        fs.mkdirSync(team);
+        fs.writeFileSync(path.join(team, "a.exdexext"), pack());
+        require("child_process").execFileSync(process.execPath, [path.join(__dirname, "../../tools/build-catalog.js"), team, path.join(dir, "key.pem")]);
+        const pub = k.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+        const c = new TeamCatalog(team, pub);
+        const index = await c.fetchIndex();
+        assert.strictEqual(index.packages[0].id, "com.example.theme");
+        const data = await c.fetchPackage(index.packages[0]);
+        const m = new ExtensionManager({ dir, appVersion: "0.10.0" });
+        m.acceptIndex(index, "team");
+        m.install(data, m.inspect(data).sha256, false);
+        assert.deepStrictEqual(m.names("themes"), ["com.example.theme/Neon"]);
+        await assert.rejects(c.fetchPackage({ ...index.packages[0], url: "../key.pem" }), /team folder/);
+        const other = crypto.generateKeyPairSync("ed25519").publicKey.export({ format: "der", type: "spki" }).toString("base64");
+        await assert.rejects(new TeamCatalog(team, other).fetchIndex(), /signature/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
 });
 
 test("an exported package installs elsewhere with the same theme and its font", () => {

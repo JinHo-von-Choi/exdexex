@@ -137,12 +137,20 @@ const bridge = {
     snippets: {
         list: () => invoke("snippets:list"),
         save: snippet => invoke("snippets:save", snippet),
-        remove: id => invoke("snippets:remove", id)
+        remove: id => invoke("snippets:remove", id),
+        reviewed: id => invoke("snippets:reviewed", id)
     },
     runbooks: {
         list: () => invoke("runbooks:list"),
         save: runbook => invoke("runbooks:save", runbook),
         remove: id => invoke("runbooks:remove", id)
+    },
+    sync: {
+        status: () => invoke("sync:status"),
+        run: () => invoke("sync:run"),
+        choose: () => invoke("sync:choose"),
+        set: folder => invoke("sync:set", folder),
+        onChange: callback => listen("sync", callback)
     },
     extensions: {
         list: () => invoke("extensions:list"),

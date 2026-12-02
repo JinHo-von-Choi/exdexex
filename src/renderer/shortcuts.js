@@ -157,6 +157,9 @@ window.useAppShortcut = action => {
         case "FOCUS_PREVIOUS_AREA":
             window.focusArea(-1);
             return true;
+        case "RUNBOOKS":
+            window.runbooksUi.open();
+            return true;
         case "EXTENSIONS":
             window.extensionsUi.open();
             return true;

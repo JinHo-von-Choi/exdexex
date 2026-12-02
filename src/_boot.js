@@ -122,6 +122,7 @@ const DEFAULT_SHORTCUTS = [
     { type: "app", trigger: "Ctrl+Shift+X", action: "BLOCK_FAILED", enabled: true },
     { type: "app", trigger: "Ctrl+F6", action: "FOCUS_NEXT_AREA", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+F6", action: "FOCUS_PREVIOUS_AREA", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Q", action: "RUNBOOKS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+A", action: "EXTENSIONS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },
@@ -479,6 +480,7 @@ app.on('ready', async () => {
         prompt,
         knownHostsFiles: [path.join(require("os").homedir(), ".ssh", "known_hosts")],
         appKnownHosts: path.join(electron.app.getPath("userData"), "known_hosts"),
+        confirmAddress: id => vault.confirmAddress(id),
         secrets: { get: secrets.get, set: (id, data) => { secrets.set(id, data).catch(err => signale.warn(`Could not save the secret: ${err.message}`)); } }
     });
 
@@ -725,6 +727,71 @@ app.on('ready', async () => {
         writeRunbooks([...readRunbooks().filter(x => x.id !== clean.id), clean]);
         return clean;
     });
+    // ---- Settings sync through a folder ----
+    const { Sync } = require("./main/sync.js");
+    const { checkSnippets } = require("./main/extensions/package.js");
+    const sharedSnippet = ({ unreviewed, ...s }) => s;
+    const sync = new Sync({
+        dir: electron.app.getPath("userData"),
+        stores: {
+            hosts: { list: () => vault.sharedList(), put: v => vault.putShared(v), remove: id => vault.remove(id) },
+            snippets: {
+                list: () => readSnippets().map(sharedSnippet),
+                // Shown before its first run, like a snippet of an extension
+                put: v => {
+                    checkSnippets([v]);
+                    const clean = { id: v.id, name: String(v.name).slice(0, 80), command: v.command, tags: Array.isArray(v.tags) ? v.tags.map(t => String(t).slice(0, 30)).slice(0, 20) : [], autoEnter: v.autoEnter === true, unreviewed: true };
+                    writeSnippets([...readSnippets().filter(x => x.id !== v.id), clean]);
+                },
+                remove: id => writeSnippets(readSnippets().filter(x => x.id !== id))
+            },
+            runbooks: {
+                list: () => readRunbooks(),
+                put: ({ id, ...v }) => writeRunbooks([...readRunbooks().filter(x => x.id !== id), Object.assign({ id }, checkRunbook(v))]),
+                remove: id => writeRunbooks(readRunbooks().filter(x => x.id !== id))
+            }
+        }
+    });
+    let syncStatus = { folder: null, at: null, error: null };
+    const runSync = () => {
+        const folder = getSettings().syncFolder;
+        syncStatus.folder = typeof folder === "string" && folder ? folder : null;
+        if (!syncStatus.folder) return null;
+        try {
+            const r = sync.run(syncStatus.folder);
+            syncStatus = { folder: syncStatus.folder, at: Date.now(), error: null };
+            if ((r.conflicts.length || r.applied || r.removed) && win && !win.isDestroyed()) win.webContents.send("sync", r);
+            return r;
+        } catch (err) {
+            syncStatus.error = err.message;
+            return null;
+        }
+    };
+    setTimeout(runSync, 3000);
+    setInterval(runSync, 30000);
+    ipc.handle("sync:status", e => fromWindow(e) ? syncStatus : null);
+    ipc.handle("sync:run", e => { if (fromWindow(e)) runSync(); return syncStatus; });
+    ipc.handle("sync:choose", async e => {
+        if (!fromWindow(e)) return null;
+        const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ["openDirectory", "createDirectory"] });
+        return canceled || !filePaths.length ? null : filePaths[0];
+    });
+    // folder: "" stops the sync and takes this computer's file out of the folder
+    ipc.handle("sync:set", (e, folder) => {
+        if (!fromWindow(e) || typeof folder !== "string") return null;
+        const saved = getSettings();
+        if (!folder && saved.syncFolder) { try { sync.leave(saved.syncFolder); } catch (err) { /* the folder is gone */ } }
+        saved.syncFolder = folder;
+        fs.writeFileSync(settingsFile, JSON.stringify(saved, "", 4));
+        runSync();
+        return syncStatus;
+    });
+    ipc.handle("snippets:reviewed", (e, id) => {
+        if (!fromWindow(e)) return false;
+        writeSnippets(readSnippets().map(s => s.id === id ? sharedSnippet(s) : s));
+        return true;
+    });
+
     ipc.handle("runbooks:remove", (e, id) => {
         if (!fromWindow(e) || typeof id !== "string") return false;
         writeRunbooks(readRunbooks().filter(x => x.id !== id));

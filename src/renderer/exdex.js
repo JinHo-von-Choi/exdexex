@@ -43,6 +43,7 @@ window.exdex = {
     tunnels: bridge.tunnels,
     snippets: bridge.snippets,
     runbooks: bridge.runbooks,
+    sync: bridge.sync,
     extensions: bridge.extensions,
     widgets: bridge.widgets,
     // The SSH session whose server the HUD shows, or null for this computer

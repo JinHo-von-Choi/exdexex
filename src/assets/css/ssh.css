@@ -280,3 +280,39 @@ div#snippet_panel {
     background: var(--color_light_black);
     border: 0.15vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
 }
+
+/* A runbook that is being run */
+div.runbook_run {
+    position: fixed;
+    right: 1.5vh;
+    top: 6vh;
+    width: 46vh;
+    max-height: 80vh;
+    z-index: 700;
+    display: flex;
+    flex-direction: column;
+    padding: 1.5vh;
+    font-family: var(--font_main);
+    font-size: 1.5vh;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.2vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+}
+div.runbook_run h1 { font-size: 2vh; margin: 0; }
+div.runbook_run p { margin: 0.8vh 0; }
+div.runbook_run ol { margin: 0; padding-left: 3vh; overflow-y: auto; }
+div.runbook_run li { padding: 0.6vh; opacity: 0.6; }
+div.runbook_run li.current { opacity: 1; background: rgba(var(--color_r), var(--color_g), var(--color_b), 0.12); }
+div.runbook_run pre { margin: 0.4vh 0; font-family: var(--font_mono); font-size: 1.3vh; white-space: pre-wrap; overflow-wrap: anywhere; }
+div.runbook_run span.failed { color: var(--color_red); }
+div.runbook_run button,
+table.host_editor textarea {
+    font: inherit;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: none;
+    border: 0.15vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.6);
+    padding: 0.6vh 1.2vh;
+    margin: 1vh 1vh 0 0;
+}
+div.runbook_run button:disabled { opacity: 0.4; }
+table.host_editor textarea { width: 60vh; font-family: var(--font_mono); font-size: 1.4vh; margin: 0; }

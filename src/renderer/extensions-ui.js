@@ -154,7 +154,7 @@ class ExtensionsUi {
     // ---- Catalog ----
 
     async _browse() {
-        const list = await window.exdex.extensions.catalog();
+        const { packages: list, errors } = await window.exdex.extensions.catalog();
         const search = el("input", { type: "text", placeholder: _t("ext.search"), spellcheck: false });
         const out = el("div", {});
         const render = () => {
@@ -163,12 +163,12 @@ class ExtensionsUi {
                 p.installed === p.version
                     ? el("small", { textContent: _t("ext.isInstalled") })
                     : el("button", { textContent: p.installed ? _t("ext.update", { version: p.version }) : _t("ext.install"), onclick: () => this._install(() => window.exdex.extensions.openCatalog(p.id)) })
-            ], [p.permissions.length ? _t("ext.permissions", { list: p.permissions.map(x => _t.has(`ext.permission.${x}`) ? _t(`ext.permission.${x}`) : x).join(", ") }) : null]));
+            ], [p.source === "team" ? _t("ext.team") : null, p.permissions.length ? _t("ext.permissions", { list: p.permissions.map(x => _t.has(`ext.permission.${x}`) ? _t(`ext.permission.${x}`) : x).join(", ") }) : null]));
             out.replaceChildren(...(rows.length ? rows : [el("p", { textContent: _t("ext.noMatch") })]));
         };
         search.addEventListener("input", render);
         render();
-        return [el("div", { className: "ext_actions" }, search), out];
+        return [...errors.map(e => el("p", { className: "ssh_warning", textContent: e })), el("div", { className: "ext_actions" }, search), out];
     }
 
     // ---- Share ----

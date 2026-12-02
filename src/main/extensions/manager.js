@@ -19,8 +19,9 @@ class ExtensionManager {
         this.disabled = disabled;
         this.log = log;
         this.loaded = new Map();      // id -> checked package
-        this.catalog = null;          // last accepted index of this run
-        this.state = { installed: {}, catalogSerial: 0, approved: [], revoked: [] };
+        // Last accepted index of this run, by source ("main", "team")
+        this.catalogs = {};
+        this.state = { installed: {}, serials: {}, approved: [], revoked: {} };
         try {
             Object.assign(this.state, JSON.parse(fs.readFileSync(this.stateFile, "utf8")));
         } catch (e) {
@@ -70,13 +71,18 @@ class ExtensionManager {
     }
 
     _revoked(id, version) {
-        return revokedReason(this.state.revoked, id, version);
+        return Object.values(this.state.revoked).map(list => revokedReason(list, id, version)).find(Boolean) || null;
+    }
+
+    // Packages of all accepted catalogs; source: "main" or "team"
+    _listed() {
+        return Object.entries(this.catalogs).flatMap(([source, index]) => index.packages.map(p => Object.assign({ source }, p)));
     }
 
     list() {
         return Object.entries(this.state.installed).map(([id, entry]) => {
             const pkg = this.loaded.get(id);
-            const update = this.catalog && this.catalog.packages.find(p => p.id === id && newer(p.version, entry.version));
+            const update = this._listed().find(p => p.id === id && newer(p.version, entry.version));
             return {
                 id, version: entry.version, enabled: entry.enabled, signed: entry.signed,
                 name: pkg ? pkg.manifest.name : id, publisher: pkg ? pkg.manifest.publisher : entry.publisher,
@@ -95,7 +101,7 @@ class ExtensionManager {
         const pkg = readPackage(data, this.appVersion);
         const { id, version, publisher } = pkg.manifest;
         const sha256 = crypto.createHash("sha256").update(data).digest("hex");
-        const listed = this.catalog && this.catalog.packages.some(p => p.id === id && p.version === version && p.sha256 === sha256);
+        const listed = this._listed().some(p => p.id === id && p.version === version && p.sha256 === sha256);
         const revoked = this._revoked(id, version);
         if (revoked) throw new Error(`This package was withdrawn: ${revoked}`);
         const current = this.state.installed[id];
@@ -137,6 +143,14 @@ class ExtensionManager {
         return info;
     }
 
+    // The team's catalog was changed or taken away in the settings
+    forgetCatalog(source) {
+        delete this.catalogs[source];
+        delete this.state.serials[source];
+        delete this.state.revoked[source];
+        this._save();
+    }
+
     setEnabled(id, on) {
         if (!Object.hasOwn(this.state.installed, id)) return false;
         this.state.installed[id].enabled = Boolean(on);
@@ -155,11 +169,11 @@ class ExtensionManager {
 
     // Takes a new index: remembers its serial and withdrawn packages. Returns the installed
     // packages that are withdrawn now and were not before.
-    acceptIndex(index) {
+    acceptIndex(index, source = "main") {
         const before = new Set(this.list().filter(e => e.revoked).map(e => e.id));
-        this.catalog = index;
-        this.state.catalogSerial = index.serial;
-        this.state.revoked = index.revoked;
+        this.catalogs[source] = index;
+        this.state.serials[source] = index.serial;
+        this.state.revoked[source] = index.revoked;
         this._save();
         return this.list().filter(e => e.revoked && !before.has(e.id));
     }

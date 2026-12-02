@@ -66,6 +66,14 @@ class SshConnection extends EventEmitter {
         const { Client } = require("ssh2");
         const p = this.profile;
         if (p.jumpError) throw new Error(p.jumpError);
+        // A sync changed this entry: its saved secrets and keys are not used for the new
+        // address before the user agrees
+        if (p.addressChangedFrom) {
+            const a = await this.deps.prompt({ type: "address-changed", host: p.label || p.hostname, from: p.addressChangedFrom, to: `${p.username ? p.username + "@" : ""}${p.hostname}:${p.port || 22}` });
+            if (!a || !a.accept) throw new Error("the changed address was not confirmed");
+            if (this.deps.confirmAddress) this.deps.confirmAddress(p.id);
+            p.addressChangedFrom = null;
+        }
         let sock;
         if (p.jump) {
             this.jump = new SshConnection(p.jump, this.deps, this.log);

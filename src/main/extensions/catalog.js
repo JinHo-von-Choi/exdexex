@@ -2,6 +2,8 @@
 // has a serial number that only grows, so an old index cannot be played back, and the list
 // of packages that were withdrawn.
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const signedList = require("../../shared/signed-list.js");
 const { bytes } = require("../../shared/fetch.js");
 const { DOWNLOAD_HOSTS } = require("../../update.js");
@@ -39,9 +41,33 @@ class Catalog {
     // The package file of an index entry; its SHA-256 is the one of the signed index
     async fetchPackage(entry) {
         const data = await bytes(entry.url, url => this._allowed(url), Math.min(entry.size, MAX_PACKAGE));
-        if (data.length !== entry.size || crypto.createHash("sha256").update(data).digest("hex") !== entry.sha256) throw new Error("The package does not match the catalog");
-        return data;
+        return checked(data, entry);
     }
+}
+
+// A team's catalog: a folder on this computer (for example a clone of a private repository)
+// with index.json, its signature by the team's key, and the packages
+class TeamCatalog {
+    constructor(folder, key) {
+        this.folder = folder;
+        this.keys = [String(key).trim()];
+    }
+
+    async fetchIndex(minSerial = 0) {
+        const file = path.join(this.folder, "index.json");
+        if (fs.statSync(file).size > MAX_INDEX) throw new Error("The index is too large");
+        return openIndex(fs.readFileSync(file), fs.readFileSync(`${file}.sig`, "latin1"), minSerial, this.keys);
+    }
+
+    async fetchPackage(entry) {
+        if (entry.url !== path.basename(entry.url) || !entry.url.endsWith(".exdexext")) throw new Error("The package must be in the team folder");
+        return checked(fs.readFileSync(path.join(this.folder, entry.url)), entry);
+    }
+}
+
+function checked(data, entry) {
+    if (data.length !== entry.size || crypto.createHash("sha256").update(data).digest("hex") !== entry.sha256) throw new Error("The package does not match the catalog");
+    return data;
 }
 
 function openIndex(data, signature, minSerial, keys) {
@@ -68,4 +94,4 @@ function revokedReason(revoked, id, version) {
     return r ? r.reason || "-" : null;
 }
 
-module.exports = { Catalog, REPO, openIndex, revokedReason, newer: (a, b) => compareVersions(a, b) > 0 };
+module.exports = { Catalog, TeamCatalog, REPO, openIndex, revokedReason, newer: (a, b) => compareVersions(a, b) > 0 };

@@ -295,6 +295,84 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         assert.strictEqual(await state(), clean);
     });
 
+    await t.test("a runbook stays with the session it was started in, and a widget shows the focused server", async () => {
+        await page.evaluate(() => window.exdex.runbooks.save({ name: "It runbook", tags: [], inputs: [{ name: "word" }], steps: [{ description: "first", command: "echo run_{{word}}_$((1+1))" }, { description: "second", command: "echo second_$((2+2))" }] }));
+        await page.evaluate(async () => {
+            const tab = window.workspace.tabs.findIndex(x => window.workspace._panesOf(x.root).some(n => n.label === "it-bastion" && window.term[n.pane].connection === "connected"));
+            window.workspace.focusTab(tab);
+            const n = window.workspace._panesOf(window.workspace.tabs[tab].root).find(x => x.label === "it-bastion");
+            window.workspace.focusPane(n.pane);
+        });
+        const pane = await page.evaluate(() => window.currentTerm);
+        await page.evaluate(() => window.useAppShortcut("RUNBOOKS"));
+        await page.locator(".runbooks li", { hasText: "It runbook" }).click();
+        await page.locator("#snip_val_word").fill("hello");
+        await modal("It runbook").locator(".modal_buttons button", { hasText: T["snippets.run"] }).click();
+        const step = page.locator(".runbook_run button", { hasText: T["runbooks.runStep"] });
+        await step.click();
+        await waitForText(/run_hello_2/);
+        // Another pane gets the focus: the next step still goes to the server
+        await page.evaluate(() => window.workspace.newTab());
+        await delay(1500);
+        await step.click();
+        await delay(1500);
+        const textOf = p => page.evaluate(id => {
+            const b = window.term[id].term.buffer.active;
+            return Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join("\n");
+        }, p);
+        assert.match(await textOf(pane), /second_4/);
+        assert.doesNotMatch(await terminalText(), /second_/);
+        await page.locator(".runbook_run button", { hasText: T["modal.close"] }).click();
+
+        if (await page.evaluate(() => window.exdexBridge.hostSync("info").isPackaged)) return;
+        const file = path.join(WORK, "server-load.exdexext");
+        await new Promise((resolve, reject) => execFile(process.execPath, [path.join(__dirname, "../../tools/pack-extension.js"), path.join(__dirname, "../../examples/widgets/server-load"), file], err => err ? reject(err) : resolve()));
+        await page.evaluate(() => window.exdexBridge.hostSync("writeFile", window.exdexBridge.hostSync("info").userData + "/settings.json", JSON.stringify({ ...window.settings, developerExtensions: true })));
+        await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, file);
+        await page.evaluate(async () => {
+            const info = await window.exdex.extensions.openFile();
+            await window.exdex.extensions.install(info.sha256);
+            await window.widgets.place("example.server-load/load", "mod_globe");
+        });
+        await page.evaluate(p => window.workspace.focusPane(p) || window.workspace.focusTab(window.workspace.tabs.findIndex(x => window.workspace._panesOf(x.root).some(n => n.pane === p))), pane);
+        const end = Date.now() + 20000;
+        let shown = "";
+        while (Date.now() < end && shown !== "it-bastion") {
+            const frame = page.frames().find(f => f.url().endsWith("load.html"));
+            shown = frame ? await frame.evaluate(() => document.getElementById("host").textContent).catch(() => "") : "";
+            await delay(500);
+        }
+        assert.strictEqual(shown, "it-bastion");
+    });
+
+    await t.test("a host whose address a sync changed is not signed in to without a question", async () => {
+        const folder = path.join(WORK, "sync");
+        fs.mkdirSync(folder, { recursive: true });
+        const id = await page.evaluate(async f => {
+            await window.exdex.sync.set(f);
+            return (await window.exdex.hosts.list()).find(h => h.label === "it-bastion").id;
+        }, folder);
+        const mine = fs.readdirSync(folder).find(f => f.endsWith(".json"));
+        const data = JSON.parse(fs.readFileSync(path.join(folder, mine), "utf8"));
+        assert.ok(!JSON.stringify(data).includes("it_key"), "key paths are not shared");
+        const value = { ...data.items.hosts[id].value, hostname: "localhost", multiplexer: null };
+        fs.writeFileSync(path.join(folder, "exdexex-other.json"), JSON.stringify({ version: 1, device: "other", items: { hosts: { [id]: { updatedAt: Date.now() + 1000, value } } } }));
+        await page.evaluate(() => window.exdex.sync.run());
+        const before = await tabs();
+        await openHost("it-bastion");
+        const ask = modal(T["ssh.addressChangedTitle"]);
+        await ask.waitFor({ timeout: 10000 });
+        assert.match(await ask.innerText(), /tester@127\.0\.0\.1:22231[\s\S]*tester@localhost:22231/);
+        await ask.locator(".modal_buttons button", { hasText: T["modal.close"] }).click();
+        await waitForText(/not confirmed/);
+        await page.keyboard.press("Enter");
+        await ask.waitFor({ timeout: 10000 });
+        await ask.locator(".modal_buttons button", { hasText: T["ssh.addressAccept"] }).click();
+        await answerPrompts(async () => (await tabs()) > before && /tester@exdexex-it-bastion:~\$/.test(await terminalText()), "");
+        await page.evaluate(() => window.exdex.sync.set(""));
+        assert.ok(!fs.existsSync(path.join(folder, mine)), "stopping takes the file out of the folder");
+    });
+
     await t.test("the window had no uncaught errors", () => {
         assert.deepStrictEqual(pageErrors, []);
     });

@@ -239,7 +239,7 @@ class ToolsUi {
     // broadcast on, into the other panes of the tab)
     async runSnippet(s) {
         if (!s) return;
-        if (s.source && !s.approved && !await this._approve(s, s.command)) return;
+        if ((s.source && !s.approved || s.unreviewed) && !await this._approve(s, s.command)) return;
         const names = [...new Set([...s.command.matchAll(/\{\{\s*([\w.-]+)\s*\}\}/g)].map(m => m[1]))];
         let values = {};
         if (names.length) {
@@ -258,11 +258,16 @@ class ToolsUi {
             const modal = new Modal({
                 type: "custom",
                 title: _t("ext.firstRunTitle"),
-                html: `<h5>${_t("ext.firstRun", { name: esc(item.source.name) })}</h5><pre class="paste_preview"></pre>`,
+                html: `<h5>${item.source ? _t("ext.firstRun", { name: esc(item.source.name) }) : _t("sync.firstRun")}</h5><pre class="paste_preview"></pre>`,
                 buttons: [{ label: _t("ext.allow"), action: () => { ok = true; modal.close(); } }]
             }, async () => {
                 window.keyboard.attach();
-                if (ok) { await window.exdex.extensions.approve(item.id); item.approved = true; }
+                if (ok) {
+                    if (item.source) await window.exdex.extensions.approve(item.id);
+                    else await window.exdex.snippets.reviewed(item.id);
+                    item.approved = true;
+                    item.unreviewed = false;
+                }
                 resolve(ok);
             });
             document.querySelector(`#modal_${modal.id} .paste_preview`).textContent = text;

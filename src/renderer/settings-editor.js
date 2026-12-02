@@ -245,6 +245,16 @@ window.openSettings = async () => {
                         </select></td>
                     </tr>
                     <tr>
+                        <td>teamFolder</td>
+                        <td>${_t("settings.teamFolder")}</td>
+                        <td><input type="text" id="settingsEditor-teamFolder" value="${esc(window.settings.teamFolder || "")}"></td>
+                    </tr>
+                    <tr>
+                        <td>teamKey</td>
+                        <td>${_t("settings.teamKey")}</td>
+                        <td><input type="text" id="settingsEditor-teamKey" value="${esc(window.settings.teamKey || "")}"></td>
+                    </tr>
+                    <tr>
                         <td>hideDotfiles</td>
                         <td>${_t("settings.hideDotfiles")}</td>
                         <td><select id="settingsEditor-hideDotfiles">
@@ -284,6 +294,7 @@ window.openSettings = async () => {
             { label: _t("button.saveToDisk"), action: () => window.writeSettingsFile() },
             { label: _t("button.reloadUi"), action: () => window.location.reload(true) },
             { label: _t("button.restart"), action: () => host.window.relaunch() },
+            { label: _t("sync.title"), action: () => window.openSync() },
             { label: _t("ext.title"), action: () => window.extensionsUi.open() },
             { label: _t("update.check"), action: () => { if (window.updateCheck) window.updateCheck.run(true); } }
         ]
@@ -336,6 +347,8 @@ window.writeSettingsFile = () => {
         keepGeometry: (document.getElementById("settingsEditor-keepGeometry").value === "true"),
         excludeThreadsFromToplist: (document.getElementById("settingsEditor-excludeThreadsFromToplist").value === "true"),
         hideDotfiles: (document.getElementById("settingsEditor-hideDotfiles").value === "true"),
+        teamFolder: document.getElementById("settingsEditor-teamFolder").value.trim() || undefined,
+        teamKey: document.getElementById("settingsEditor-teamKey").value.trim() || undefined,
         screenReaderMode: (document.getElementById("settingsEditor-screenReaderMode").value === "true"),
         reduceMotion: (document.getElementById("settingsEditor-reduceMotion").value === "true"),
         inlineImages: (document.getElementById("settingsEditor-inlineImages").value === "true"),

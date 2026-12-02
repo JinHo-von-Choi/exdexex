@@ -587,6 +587,9 @@ async function initUI() {
     window.toolsUi = new ToolsUi();
     const { ExtensionsUi } = require("./renderer/extensions-ui.js");
     window.extensionsUi = new ExtensionsUi();
+    const { RunbooksUi } = require("./renderer/runbooks.js");
+    window.runbooksUi = new RunbooksUi();
+    require("./renderer/sync-ui.js");
     const freshStart = (await window.exdex.sessions.list()).length === 0;
     await window.workspace.restore();
     window.applyLayoutMode(window.settings.layoutMode);

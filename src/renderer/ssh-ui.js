@@ -45,6 +45,11 @@ class SshUi {
                 html = `<h5>${_t("ssh.hostkeyNew", { host: esc(req.host) })}<br><br><code>${esc(req.keyType)} ${esc(req.fingerprint)}</code><br><br>${_t("ssh.hostkeyCheck")}</h5>`;
                 accept = _t("ssh.hostkeyAccept");
                 break;
+            case "address-changed":
+                title = _t("ssh.addressChangedTitle");
+                html = `<h5 class="ssh_warning">${_t("ssh.addressChanged", { host: esc(req.host), from: esc(req.from), to: esc(req.to) })}</h5>`;
+                accept = _t("ssh.addressAccept");
+                break;
             case "hostkey-changed":
                 title = _t("ssh.hostkeyChangedTitle");
                 html = `<h5 class="ssh_warning">${_t("ssh.hostkeyChanged", { host: esc(req.host) })}<br><br><code>${esc(req.keyType)} ${esc(req.fingerprint)}</code></h5>
