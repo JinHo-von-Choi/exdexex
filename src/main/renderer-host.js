@@ -11,15 +11,12 @@ const os = require("os");
 const net = require("net");
 const dns = require("dns");
 const path = require("path");
+const { fromWindow } = require("./sender.js");
 
 const MAX_TEXT_BYTES = 16 * 1024 * 1024;
 
 function setup({ getWindow, getSettings, signale }) {
     const userData = app.getPath("userData");
-    const isAppWindow = sender => {
-        const win = getWindow();
-        return win && !win.isDestroyed() && sender === win.webContents;
-    };
     // Files the window may write besides the settings folder: those it read for editing
     const writable = new Set();
     const inside = (dir, p) => {
@@ -77,7 +74,7 @@ function setup({ getWindow, getSettings, signale }) {
     };
     const refuse = (kind, op) => signale.warn(`Refused ${kind} request "${String(op).slice(0, 40)}" from the window`);
     ipcMain.on("host:sync", (e, op, ...args) => {
-        if (!isAppWindow(e.sender) || !Object.hasOwn(sync, op)) {
+        if (!fromWindow(e) || !Object.hasOwn(sync, op)) {
             refuse("host:sync", op);
             e.returnValue = { error: "Not allowed" };
             return;
@@ -186,7 +183,7 @@ function setup({ getWindow, getSettings, signale }) {
         geoipReady: async () => geoReady
     };
     ipcMain.handle("host:call", async (e, op, ...args) => {
-        if (!isAppWindow(e.sender) || !Object.hasOwn(calls, op)) {
+        if (!fromWindow(e) || !Object.hasOwn(calls, op)) {
             refuse("host:call", op);
             throw new Error("Not allowed");
         }
@@ -196,14 +193,18 @@ function setup({ getWindow, getSettings, signale }) {
     // ---- GeoIP database (for the globe and the network widget) ----
     let geo = null;
     const geoReady = (async () => {
-        const geolite2 = require("geolite2-redist");
         const maxmind = require("maxmind");
+        const { updateDatabase } = require("../shared/geoip.js");
         // Stored in the config folder: the package folder is read-only in installed builds
         const geoDir = path.join(userData, "geoIPcache");
-        fs.mkdirSync(geoDir, { recursive: true });
         try {
-            await geolite2.downloadDbs({ path: geoDir, dbList: ["GeoLite2-City"] });
-            geo = await geolite2.open("GeoLite2-City", p => maxmind.open(p), geoDir);
+            await updateDatabase(geoDir);
+        } catch (err) {
+            // An older copy still works
+            signale.note(`GeoIP database not updated: ${err.message}`);
+        }
+        try {
+            geo = await maxmind.open(path.join(geoDir, "GeoLite2-City.mmdb"));
             return true;
         } catch (err) {
             signale.note(`GeoIP database not available: ${err.message}`);

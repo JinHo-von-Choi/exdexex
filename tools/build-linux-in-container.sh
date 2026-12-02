@@ -35,7 +35,10 @@ npm ci --no-audit --no-fund --ignore-scripts
 (cd src && npm ci --no-audit --no-fund --ignore-scripts)
 npm run prebuild-linux
 npm --prefix prebuild-src test
-./node_modules/.bin/electron-builder build -l AppImage deb "--$arch" --publish never
+# On Linux exdexex-tui runs with the app's Electron as Node.js, and Electron has no ASAR
+# integrity check there
+./node_modules/.bin/electron-builder build -l AppImage deb "--$arch" --publish never \
+    -c.electronFuses.runAsNode=true -c.electronFuses.enableEmbeddedAsarIntegrityValidation=false
 npm run postbuild-linux
 
 # Files created in the mounted folder belong to the caller, not to root

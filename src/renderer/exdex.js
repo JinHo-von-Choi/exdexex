@@ -21,7 +21,8 @@ window.exdex = {
         close: id => bridge.sessions.close(id),
         // Connects to a saved host; resolves with the session id (the connection is made in
         // the background and shown in the pane)
-        createSsh: hostId => bridge.sessions.createSsh(hostId),
+        // wait: connect only when the user presses Enter in the pane
+        createSsh: (hostId, wait = false) => bridge.sessions.createSsh(hostId, wait),
         // Asks for a port to `id`; onPort(port) runs now and again after every re-attach
         attach: (id, onPort) => {
             portWaiters.set(id, onPort);
@@ -37,6 +38,7 @@ window.exdex = {
     vault: bridge.vault,
     // Files of the server of an SSH session (paths are server paths)
     sftp: bridge.sftp,
+    shellIntegration: bridge.shellIntegration,
     transfers: bridge.transfers,
     tunnels: bridge.tunnels,
     snippets: bridge.snippets,

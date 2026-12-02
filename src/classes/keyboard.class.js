@@ -57,9 +57,18 @@ class Keyboard {
             }
         });
 
+        // Labels come from layout files, so they are set as text, never as HTML
+        const label = (tag, text) => {
+            const el = document.createElement(tag);
+            el.textContent = text || "";
+            return el;
+        };
         // Parse keymap and create DOM
         Object.keys(layout).forEach(row => {
-            this.container.innerHTML += `<div class="keyboard_row" id="`+row+`"></div>`;
+            const rowEl = document.createElement("div");
+            rowEl.className = "keyboard_row";
+            rowEl.id = row;
+            this.container.append(rowEl);
             layout[row].forEach(keyObj => {
 
                 let key = document.createElement("div");
@@ -69,14 +78,15 @@ class Keyboard {
                     key.setAttribute("id", "keyboard_spacebar");
                 } else if (keyObj.cmd === "\r") {
                     key.setAttribute("class", "keyboard_key keyboard_enter");
-                    key.innerHTML = `<h1>${keyObj.name}</h1>`;
+                    key.append(label("h1", keyObj.name));
                 } else {
-                    key.innerHTML = `
-                        <h5>${keyObj.altshift_name || ""}</h5>
-                        <h4>${keyObj.fn_name || ""}</h4>
-                        <h3>${keyObj.alt_name || ""}</h3>
-                        <h2>${keyObj.shift_name || ""}</h2>
-                        <h1>${keyObj.name || ""}</h1>`;
+                    key.append(
+                        label("h5", keyObj.altshift_name),
+                        label("h4", keyObj.fn_name),
+                        label("h3", keyObj.alt_name),
+                        label("h2", keyObj.shift_name),
+                        label("h1", keyObj.name)
+                    );
                 }
 
                 // Icon support, overrides previously defined innerHTML

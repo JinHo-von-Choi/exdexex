@@ -195,11 +195,13 @@ class SshUi {
                     <span class="host_label">${esc(h.label)}</span>
                     <span class="host_addr">${esc(h.username ? h.username + "@" : "")}${esc(h.hostname)}${h.port !== 22 ? ":" + h.port : ""}</span>
                     <span class="host_tags">${h.tags.map(t => `<i>${esc(t)}</i>`).join("")}</span>
+                    <button data-act="shell">${_t("ssh.shellIntegration")}</button>
                     <button data-act="edit">${_t("ssh.edit")}</button>
                     <button data-act="delete">${_t("ssh.delete")}</button>`;
                 li.addEventListener("click", e => {
                     const act = e.target.dataset && e.target.dataset.act;
                     if (act === "edit") return this.edit(h.id);
+                    if (act === "shell") return this.shellIntegration(h);
                     if (act === "delete") return this.remove(h.id);
                     this.connect(h.id, e.shiftKey ? "split" : "tab");
                 });
@@ -222,6 +224,37 @@ class SshUi {
         await window.exdex.hosts.remove(hostId);
         await this.refresh();
         if (this.panel) this._renderList(this.panel.querySelector("input").value);
+    }
+
+    // Installs or removes the shell integration on a host that has a connected pane
+    async shellIntegration(h) {
+        const clean = e => e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+        const warn = message => new Modal({ type: "warning", title: _t("ssh.shellIntegration"), message });
+        const session = window.workspace.sessionOfHost(h.id);
+        if (!session) return warn(_t("ssh.shellConnectFirst", { host: esc(h.label) }));
+        let plan;
+        try {
+            plan = await window.exdex.shellIntegration.plan(session);
+        } catch (e) {
+            return warn(esc(clean(e)));
+        }
+        const run = async action => {
+            modal.close();
+            try {
+                await window.exdex.shellIntegration[action](session);
+                window.notice(_t(action === "install" ? "ssh.shellInstalled" : "ssh.shellRemoved", { host: h.label }));
+            } catch (e) {
+                warn(esc(clean(e)));
+            }
+        };
+        const buttons = [{ label: _t("ssh.shellInstall"), action: () => run("install") }];
+        if (plan.installed) buttons.push({ label: _t("ssh.shellRemove"), action: () => run("remove") });
+        const modal = new Modal({
+            type: "custom",
+            title: `${_t("ssh.shellIntegration")} — ${esc(h.label)}`,
+            html: `<h5>${_t("ssh.shellAbout")}</h5><ul class="ssh_skipped">${plan.files.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`,
+            buttons
+        });
     }
 
     async importConfig() {
@@ -299,6 +332,7 @@ class SshUi {
         await this.refresh();
         const h = this.hosts.find(x => x.id === hostId) || { port: 22, useAgent: true, telemetry: true, tags: [], identityFiles: [] };
         const others = this.hosts.filter(x => x.id !== hostId);
+        const jumpIds = h.jumpHostIds && h.jumpHostIds.length ? h.jumpHostIds : h.jumpHostId ? [h.jumpHostId] : [];
         const colors = [null, "#ff5c5c", "#ffb84d", "#5cd65c", "#4dc3ff", "#c77dff"];
         const id = `host_edit_${Date.now()}`;
         const row = (key, label, input) => `<tr><td>${label}</td><td>${input}</td></tr>`;
@@ -307,6 +341,13 @@ class SshUi {
         window.keyboard.detach();
         const saveHost = async () => {
             const v = key => document.getElementById(`${id}_${key}`);
+            // Jump hosts are typed as labels, separated by commas
+            const hopNames = v("jumpHosts").value.split(",").map(s => s.trim()).filter(Boolean);
+            const hops = hopNames.map(name => (others.find(o => o.label === name) || {}).id);
+            if (hops.includes(undefined)) {
+                document.getElementById(`${id}_error`).textContent = _t("ssh.jumpHostUnknown", { name: hopNames[hops.indexOf(undefined)] });
+                return;
+            }
             try {
                 await window.exdex.hosts.save({
                     id: h.id,
@@ -317,7 +358,10 @@ class SshUi {
                     identityFiles: v("identityFiles").value.split(",").map(s => s.trim()).filter(Boolean),
                     useAgent: v("useAgent").checked,
                     forwardAgent: v("forwardAgent").checked,
-                    jumpHostId: v("jumpHostId").value || null,
+                    jumpHostId: hops.length === 1 ? hops[0] : null,
+                    jumpHostIds: hops.length > 1 ? hops : [],
+                    multiplexer: v("multiplexer").value || null,
+                    multiplexerSession: v("multiplexerSession").value.trim(),
                     group: v("group").value,
                     tags: v("tags").value.split(",").map(s => s.trim()).filter(Boolean),
                     color: v("color").value || null,
@@ -343,7 +387,8 @@ class SshUi {
                 ${row("identityFiles", _t("ssh.field.identityFiles"), text("identityFiles", (h.identityFiles || []).join(", "), `placeholder="~/.ssh/id_ed25519"`))}
                 ${row("useAgent", _t("ssh.field.useAgent"), check("useAgent", h.useAgent !== false))}
                 ${row("forwardAgent", _t("ssh.field.forwardAgent"), check("forwardAgent", h.forwardAgent))}
-                ${row("jumpHostId", _t("ssh.field.jumpHost"), `<select id="${id}_jumpHostId"><option value="">${_t("ssh.none")}</option>${others.map(o => `<option value="${esc(o.id)}" ${o.id === h.jumpHostId ? "selected" : ""}>${esc(o.label)}</option>`).join("")}</select>`)}
+                ${row("jumpHosts", _t("ssh.field.jumpHost"), text("jumpHosts", jumpIds.map(x => (others.find(o => o.id === x) || { label: "" }).label).filter(Boolean).join(", "), `list="${id}_labels" placeholder="bastion, inner"`) + `<datalist id="${id}_labels">${others.map(o => `<option value="${esc(o.label)}">`).join("")}</datalist>`)}
+                ${row("multiplexer", _t("ssh.field.multiplexer"), `<select id="${id}_multiplexer">${["", "tmux", "zellij"].map(m => `<option value="${m}" ${m === (h.multiplexer || "") ? "selected" : ""}>${m || _t("ssh.none")}</option>`).join("")}</select> ` + text("multiplexerSession", h.multiplexerSession || "exdexex", `maxlength="32" title="${esc(_t("ssh.field.multiplexerSession"))}"`))}
                 ${row("group", _t("ssh.field.group"), text("group", h.group))}
                 ${row("tags", _t("ssh.field.tags"), text("tags", (h.tags || []).join(", "), `placeholder="production, db"`))}
                 ${row("color", _t("ssh.field.color"), `<select id="${id}_color">${colors.map(c => `<option value="${c || ""}" ${c === (h.color || null) ? "selected" : ""}>${c ? c : _t("ssh.none")}</option>`).join("")}</select>`)}

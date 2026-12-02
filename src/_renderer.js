@@ -125,10 +125,10 @@ function loadHangulFonts() {
     const files = { main: "hangul_sans_medium", light: "hangul_sans_light", mono: "d2coding" };
     // Hangul fills more of the em box than the theme's Latin fonts, so the interface fonts are
     // scaled down to the same visual size, with line heights that match the Latin font (ascent
-    // 0.76em, descent 0.24em, before scaling). The terminal keeps full size for its double-width cells.
+    // 0.76em, descent 0.24em, after scaling). The terminal keeps full size for its double-width cells.
     const descriptors = {
-        main: { sizeAdjust: "82%", ascentOverride: "93%", descentOverride: "29%" },
-        light: { sizeAdjust: "82%", ascentOverride: "93%", descentOverride: "29%" },
+        main: { sizeAdjust: "79%", ascentOverride: "96%", descentOverride: "30%" },
+        light: { sizeAdjust: "79%", ascentOverride: "96%", descentOverride: "30%" },
         mono: {}
     };
     Object.keys(files).forEach(kind => {
@@ -146,10 +146,15 @@ window._loadTheme = theme => {
         document.querySelector("style.theming").remove();
     }
 
-    // Load fonts
-    let mainFont = new FontFace(theme.cssvars.font_main, `url("${path.join(fontsDir, theme.cssvars.font_main.toLowerCase().replace(/ /g, '_') + '.woff2').replace(/\\/g, '/')}")`);
-    let lightFont = new FontFace(theme.cssvars.font_main_light, `url("${path.join(fontsDir, theme.cssvars.font_main_light.toLowerCase().replace(/ /g, '_') + '.woff2').replace(/\\/g, '/')}")`);
-    let termFont = new FontFace(theme.terminal.fontFamily, `url("${path.join(fontsDir, theme.terminal.fontFamily.toLowerCase().replace(/ /g, '_') + '.woff2').replace(/\\/g, '/')}")`);
+    // Load fonts. A font name becomes a file name, so it may not contain path characters.
+    const fontFace = name => {
+        if (!/^[\w .-]+$/.test(String(name)) || String(name).includes("..")) throw new Error(`Invalid font name in the theme: ${name}`);
+        const file = path.join(fontsDir, name.toLowerCase().replace(/ /g, "_") + ".woff2").replace(/\\/g, "/");
+        return new FontFace(name, `url("${file}")`);
+    };
+    let mainFont = fontFace(theme.cssvars.font_main);
+    let lightFont = fontFace(theme.cssvars.font_main_light);
+    let termFont = fontFace(theme.terminal.fontFamily);
 
     document.fonts.add(mainFont);
     document.fonts.load("12px " + theme.cssvars.font_main);
@@ -526,6 +531,7 @@ async function initUI() {
     window.mods.cpuinfo = new Cpuinfo("mod_column_left");
     window.mods.ramwatcher = new RAMwatcher("mod_column_left");
     window.mods.toplist = new Toplist("mod_column_left");
+    window.mods.commandlist = new CommandList("mod_column_left");
 
     // Right column
     window.mods.netstat = new Netstat("mod_column_right");

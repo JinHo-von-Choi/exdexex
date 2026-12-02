@@ -75,3 +75,41 @@ window.closeTerminalSearch = () => {
     window.keyboard.attach();
     window.term[window.currentTerm].term.focus();
 };
+
+// Commands of the terminal (shell integration): the HUD list follows the focused pane
+window.onCommandsChanged = paneId => {
+    if (paneId !== window.currentTerm || !window.mods) return;
+    if (window.mods.commandlist) window.mods.commandlist.update();
+    if (window.widgets) window.widgets.commandsChanged();
+};
+
+// Menu of a command, opened from the bar next to its prompt
+window.openCommandMenu = (terminal, block, event) => {
+    document.querySelectorAll(".command_menu").forEach(el => el.remove());
+    const menu = document.createElement("div");
+    menu.className = "command_menu";
+    const close = () => {
+        menu.remove();
+        window.removeEventListener("mousedown", outside, true);
+        terminal.term.focus();
+    };
+    const outside = e => { if (!menu.contains(e.target)) close(); };
+    const item = (label, action) => {
+        const button = document.createElement("button");
+        button.textContent = label;
+        button.addEventListener("click", () => { close(); action(); });
+        menu.append(button);
+    };
+    item(_t("blocks.copyOutput"), () => host.clipboardWrite(terminal.blocks.outputOf(block)));
+    item(_t("blocks.copyCommand"), () => host.clipboardWrite(block.command));
+    item(_t("blocks.saveSnippet"), () => window.toolsUi.editSnippet({ name: "", command: block.command.split("\n")[0], tags: [], autoEnter: false }, () => {}));
+    menu.style.left = `${event.clientX}px`;
+    menu.style.top = `${event.clientY}px`;
+    document.body.append(menu);
+    menu.querySelector("button").focus();
+    menu.addEventListener("keydown", e => {
+        e.stopPropagation();
+        if (e.key === "Escape") close();
+    });
+    window.addEventListener("mousedown", outside, true);
+};

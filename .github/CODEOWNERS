@@ -1,0 +1,4 @@
+# Changes to the build and release workflows need a review by the owner
+/.github/workflows/ @JinHo-von-Choi
+/tools/sign-release.js @JinHo-von-Choi
+/src/update.js @JinHo-von-Choi

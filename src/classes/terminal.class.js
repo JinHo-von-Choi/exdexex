@@ -1,5 +1,8 @@
 // A terminal tab in the window. The shell runs in the main process as a session (see
 // main/sessions/session-manager.js); output and input travel over a MessagePort.
+const { deliver } = require("../renderer/paste.js");
+const { CommandBlocks } = require("../renderer/command-blocks.js");
+
 class Terminal {
     constructor(opts) {
         if (opts.role === "client") {
@@ -13,8 +16,12 @@ class Terminal {
             const {WebLinksAddon} = require("@xterm/addon-web-links");
 
             this.sessionId = opts.sessionId;
+            this.paneId = opts.paneId;
             this.port = null;
             this.cwd = "";
+            // SSH panes: state and count of the connection
+            this.connection = null;
+            this.generation = 0;
             this.oncwdchange = () => {};
 
             this._send = msg => {
@@ -109,6 +116,8 @@ class Terminal {
                 letterSpacing: window.theme.terminal.letterSpacing || 0,
                 lineHeight: window.theme.terminal.lineHeight || 1,
                 scrollback: 1500,
+                // OSC 8 links: the address is shown before anything opens
+                linkHandler: { activate: (e, uri) => window.confirmLink(uri), allowNonHttpProtocols: false },
                 theme: {
                     foreground: window.theme.terminal.foreground,
                     background: window.theme.terminal.background,
@@ -163,6 +172,11 @@ class Terminal {
             this.term.loadAddon(new WebLinksAddon((e, uri) => {
                 if (/^https?:\/\//i.test(uri)) host.openExternal(uri);
             }));
+
+            this.blocks = new CommandBlocks(this.term, {
+                onChange: () => { if (window.onCommandsChanged) window.onCommandsChanged(this.paneId); },
+                onMenu: (block, e) => window.openCommandMenu(this, block, e)
+            });
 
             // XTVERSION: tells programs on the other end (exdexex-tui over SSH) that they run
             // inside exDEXex
@@ -239,6 +253,11 @@ class Terminal {
                         this.cwd = msg.fallback ? "FALLBACK |-- " + msg.cwd : msg.cwd;
                         this.oncwdchange(this.cwd);
                         break;
+                    case "connection":
+                        this.connection = msg.state;
+                        this.generation = msg.generation;
+                        if (this.onconnection) this.onconnection(msg);
+                        break;
                     case "process":
                         if (this.onprocesschange) this.onprocesschange(msg.name);
                         break;
@@ -256,17 +275,25 @@ class Terminal {
             // Input the user typed or pasted is also reported through opts.onUserInput (used
             // to copy it to other panes). xterm.js emits typed input and its own replies to
             // programs' queries through the same event, so typing is told apart by time: data
-            // that follows a keyboard, paste or IME event of this terminal by < 100 ms.
+            // that follows a keyboard or IME event of this terminal by < 100 ms.
             this._lastUserEvent = 0;
             const markUser = () => { this._lastUserEvent = performance.now(); };
-            ["keydown", "keypress", "paste", "compositionend", "input"].forEach(type => {
-                this.term.textarea.addEventListener(type, markUser, true);
+            ["keydown", "keypress", "compositionend", "input"].forEach(type => {
+                // On the parent, so it runs before xterm.js handles the event on its textarea
+                document.getElementById(opts.parentId).addEventListener(type, markUser, true);
             });
             const fromUser = () => performance.now() - this._lastUserEvent < 100;
             this.term.onData(data => {
                 this._send({ type: "input", data });
-                if (opts.onUserInput && fromUser()) opts.onUserInput(data);
+                if (opts.onUserInput && !this._pasting && fromUser()) opts.onUserInput(data);
             });
+            // Pastes of the browser (middle click, the system's paste key) take the same way
+            // as the paste shortcut; xterm.js would send them unchecked
+            document.getElementById(opts.parentId).addEventListener("paste", e => {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                deliver(this.paneId, e.clipboardData ? e.clipboardData.getData("text/plain") : "");
+            }, true);
             this.term.onBinary(data => this._send({ type: "input", data }));
 
             // The main process sends a port now and again after every UI reload
@@ -344,11 +371,21 @@ class Terminal {
                 this._sendSizeToServer();
             };
 
-            // user: the text comes from the user (on-screen keyboard, paste)
+            // user: the text comes from the user (on-screen keyboard)
             this.write = (cmd, user = false) => {
                 const data = String(cmd);
                 this._send({ type: "input", data });
                 if (user && opts.onUserInput) opts.onUserInput(data);
+            };
+
+            // Pastes checked text into this pane only (see renderer/paste.js)
+            this.pasteText = text => {
+                this._pasting = true;
+                try {
+                    this.term.paste(text);
+                } finally {
+                    this._pasting = false;
+                }
             };
 
             // Input for this pane only (used for input copied from another pane)
@@ -369,7 +406,7 @@ class Terminal {
                 },
                 paste: async () => {
                     // clipboard.readText() returns a Promise from Electron 44 on
-                    this.write(await host.clipboardRead(), true);
+                    await deliver(this.paneId, await host.clipboardRead());
                     this.clipboard.didCopy = false;
                 },
                 didCopy: false

@@ -105,7 +105,31 @@ class SftpService {
         return (await call(sftp, "readFile", file)).toString("utf8");
     }
 
-    // Saves a text file so that an interrupted save leaves either the old or the new content:
+    // Content of a file, or null when there is none
+    async readBytes(file) {
+        const sftp = await this.sftp();
+        try {
+            const st = await call(sftp, "stat", file);
+            if (st.size > MAX_TEXT_BYTES) throw new Error(`The file is larger than ${MAX_TEXT_BYTES / 1024 / 1024} MB`);
+            return await call(sftp, "readFile", file);
+        } catch (e) {
+            if (e.code === 2) return null;   // SSH_FX_NO_SUCH_FILE
+            throw e;
+        }
+    }
+
+    async exists(target) {
+        return call(await this.sftp(), "stat", target).then(() => true, () => false);
+    }
+
+    // Creates a folder and the folders above it
+    async mkdirs(dir) {
+        if (await this.exists(dir)) return;
+        if (path.dirname(dir) !== dir) await this.mkdirs(path.dirname(dir));
+        await this.mkdir(dir);
+    }
+
+    // Saves a text file (a string or bytes) so that an interrupted save leaves either the old or the new content:
     // the text goes to a temporary file next to it, which then replaces the original. The
     // original's permissions are kept, and a symbolic link is followed (the link stays).
     async writeTextAtomic(file, text) {
@@ -118,7 +142,7 @@ class SftpService {
             // new file
         }
         const tmp = path.join(path.dirname(target), `.${path.basename(target)}.exdexex-${process.pid}-${Date.now()}`);
-        await call(sftp, "writeFile", tmp, Buffer.from(text, "utf8"), { mode });
+        await call(sftp, "writeFile", tmp, Buffer.isBuffer(text) ? text : Buffer.from(text, "utf8"), { mode });
         try {
             await call(sftp, "chmod", tmp, mode);
             await replaceRemote(sftp, tmp, target);

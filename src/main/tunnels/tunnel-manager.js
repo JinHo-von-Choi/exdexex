@@ -25,7 +25,11 @@ class Tunnel extends EventEmitter {
         this.bytesOut = 0;
         this.active = false;
         this.error = null;
-        this._onClose = () => this.stop("The SSH connection was closed");
+        this.lost = false;
+        this._onClose = () => {
+            this.lost = this.active;
+            this.stop("The SSH connection was closed");
+        };
         this.client.once("close", this._onClose);
     }
 
@@ -194,7 +198,17 @@ class TunnelManager extends EventEmitter {
 
     stop(id) {
         const t = this.tunnels.get(id);
-        if (t) t.stop();
+        if (!t) return;
+        t.lost = false;
+        t.stop();
+    }
+
+    // Ids of the tunnels of a host that stopped because their connection dropped. Each is
+    // handed out once, to the first pane of the host that is connected again.
+    takeLost(hostId) {
+        const lost = [...this.tunnels.values()].filter(t => t.hostId === hostId && t.lost && !t.active);
+        lost.forEach(t => { t.lost = false; });
+        return lost.map(t => t.spec.id);
     }
 
     list() {

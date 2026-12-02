@@ -2,7 +2,7 @@
 # test key (authorized_keys, made by setup.sh) or the password "test-password".
 FROM debian:bookworm-slim
 RUN apt-get update -qq \
-    && apt-get install -y -qq --no-install-recommends openssh-server \
+    && apt-get install -y -qq --no-install-recommends openssh-server tmux procps zsh \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /run/sshd
 RUN useradd -m -s /bin/bash tester && echo 'tester:test-password' | chpasswd

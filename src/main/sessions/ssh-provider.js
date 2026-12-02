@@ -23,6 +23,9 @@ const LEGACY_ALGORITHMS = {
     hmac: { append: ["hmac-sha1"] }
 };
 
+// Text from the other end, safe to show in the terminal
+const plain = text => String(text).replace(/[\x00-\x1f\x7f-\x9f]/g, " ");
+
 function defaultAgent() {
     if (process.platform === "win32") return "\\\\.\\pipe\\openssh-ssh-agent";
     return process.env.SSH_AUTH_SOCK || null;
@@ -49,13 +52,20 @@ class SshConnection extends EventEmitter {
     // Resolves when the connection is ready, rejects with an Error the user can read
     connect() {
         if (this.ready) return this.ready;
-        this.ready = this._connect();
+        this.ready = this._connect().catch(err => {
+            // Not handed out again, and the way to it is given back
+            this.closed = true;
+            if (this.jump && !this.client) this.jump.release();
+            this.emit("close");
+            throw err;
+        });
         return this.ready;
     }
 
     async _connect() {
         const { Client } = require("ssh2");
         const p = this.profile;
+        if (p.jumpError) throw new Error(p.jumpError);
         let sock;
         if (p.jump) {
             this.jump = new SshConnection(p.jump, this.deps, this.log);
@@ -83,8 +93,8 @@ class SshConnection extends EventEmitter {
             });
             client.on("error", err => fail(err));
             client.on("close", () => {
-                fail(new Error("The connection was closed"));
                 this.closed = true;
+                fail(new Error("The connection was closed"));
                 this.emit("close");
                 if (this.jump) this.jump.release();
             });
@@ -188,13 +198,18 @@ class SshConnection extends EventEmitter {
                         return next({ type: "password", username, password });
                     }
                     if (s === "keyboard-interactive" && allowed("keyboard-interactive")) {
+                        // Always needs the user
+                        if (this.deps.silent) { await this.deps.prompt({ type: "interactive" }); continue; }
                         return next({
                             type: "keyboard-interactive",
                             username,
                             prompt: (name, instructions, lang, prompts, finish) => {
                                 if (!prompts.length) return finish([]);
                                 this.deps.prompt({ type: "interactive", host: p.label || p.hostname, name, instructions, prompts: prompts.map(x => ({ text: x.prompt, echo: x.echo })) })
-                                    .then(a => finish(a && Array.isArray(a.values) ? a.values.map(String) : []));
+                                    .then(a => {
+                                        if (a && Array.isArray(a.values)) finish(a.values.map(String));
+                                        else this.client.destroy();   // canceled: an empty answer would leave the server waiting
+                                    });
                             }
                         });
                     }
@@ -228,6 +243,19 @@ class SshConnection extends EventEmitter {
     }
 }
 
+// Dependencies for a connection that may not ask the user anything (automatic reconnects).
+// `flags.needsUser` is set when a question would have been needed.
+function silentDeps(deps, flags) {
+    return Object.assign({}, deps, {
+        silent: true,
+        prompt: async () => { flags.needsUser = true; return null; },
+        secrets: deps.secrets && {
+            get: id => deps.secrets.get(id, { silent: true }),
+            set: deps.secrets.set
+        }
+    });
+}
+
 // Connections shared by panes with the same host, user and route
 class ConnectionPool {
     constructor(deps) {
@@ -235,14 +263,15 @@ class ConnectionPool {
         this.connections = new Map();   // key -> [SshConnection]
     }
 
-    // A connection with room for another channel. extra: open a new connection even if one
-    // exists (the server refused another channel on it)
-    get(profile, log, extra = false) {
+    // A connection with room for another channel.
+    // extra: open a new connection even if one exists (the server refused another channel on it)
+    // flags: make a new connection without asking the user (see silentDeps)
+    get(profile, log, { extra = false, flags = null } = {}) {
         const key = connectionKey(profile);
         const list = this.connections.get(key) || [];
         let conn = extra ? null : list.find(c => !c.closed && !c.ending);
         if (!conn) {
-            conn = new SshConnection(profile, this.deps, log);
+            conn = new SshConnection(profile, flags ? silentDeps(this.deps, flags) : this.deps, log);
             list.push(conn);
             this.connections.set(key, list);
             conn.on("close", () => {
@@ -255,72 +284,153 @@ class ConnectionPool {
     }
 }
 
-// A shell on an SSH server, with the same events and methods as LocalPty
+const RETRY_SECONDS = [1, 2, 4, 8, 16];
+// After a lost connection: reset modes, colors and the cursor
+const SCREEN_RESET = "\x1b[!p\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[0m\r\n";
+
+// Command that attaches to a tmux or zellij session of the server, creating it when needed.
+// Without the program on the server it opens the normal shell.
+function multiplexerCommand(kind, name) {
+    const attach = kind === "zellij" ? `zellij attach -c ${name}` : `tmux new-session -A -s ${name}`;
+    const script = `command -v ${kind} >/dev/null && exec ${attach}; echo "${kind}: not found"; exec "$SHELL" -l`;
+    // Through the login shell, for the PATH it sets. No part contains a single quote.
+    return `exec sh -c 'exec "\${SHELL:-/bin/sh}" -lc '"'"'${script}'"'"`;
+}
+
+// A shell on an SSH server, with the same events and methods as LocalPty.
+//
+// When the connection is lost (not when the shell ends), the shell stays and connects again
+// in the same session: by itself a few times as long as no question to the user is needed,
+// otherwise when Enter is pressed. "connection" events carry the state:
+//   "connecting", "connected", "lost", "waiting" (for Enter)
 class SshShell extends EventEmitter {
-    // opts: { profile, pool, cols, rows }
+    // opts: { profile, pool, cols, rows, t, wait, multiplexer: { kind, name } | null }
     constructor(opts) {
         super();
         this.profile = opts.profile;
         this.pool = opts.pool;
+        this.t = opts.t || (key => key);
+        this.multiplexer = opts.multiplexer || null;
         this.closed = false;
         this.stream = null;
         this.conn = null;
         this.cwd = null;
         this.size = { cols: opts.cols || 80, rows: opts.rows || 24 };
-        this.failed = false;
+        this.state = "connecting";
+        this.attempt = 0;
+        this._retry = null;
         // After the caller has attached its listeners
-        setImmediate(() => this.start());
+        setImmediate(() => {
+            if (this.closed) return;
+            if (opts.wait) this._wait("ssh.status.notConnected");
+            else this.start();
+        });
     }
 
     _status(text) {
         this.emit("data", `\x1b[2m[exDEXex] ${text}\x1b[0m\r\n`);
     }
 
-    async start() {
+    _setState(state) {
+        this.state = state;
+        this.emit("connection", state);
+    }
+
+    // Waits for the user: Enter connects, Ctrl+D closes the pane
+    _wait(key) {
+        this._setState("waiting");
+        this._status(this.t(key || "ssh.status.pressEnter"));
+    }
+
+    // silent: an automatic attempt, which must not ask the user anything
+    async start(silent = false) {
         const p = this.profile;
-        this._status(`connecting to ${p.label || p.hostname} (${p.username ? p.username + "@" : ""}${p.hostname}:${p.port || 22})`);
+        const name = p.label || p.hostname;
+        this._setState("connecting");
+        this._status(this.t("ssh.status.connecting", { host: name, address: `${p.username ? p.username + "@" : ""}${p.hostname}:${p.port || 22}` }));
+        const flags = { needsUser: false };
+        const options = extra => ({ extra, flags: silent ? flags : null });
+        let conn = null;
         try {
-            this.conn = this.pool.get(p, text => this._status(text));
-            await this.conn.connect();
-            this.stream = await this._openShell(this.conn).catch(async err => {
+            conn = this.conn = this.pool.get(p, text => this._status(text), options(false));
+            await conn.connect();
+            this.stream = await this._openShell(conn).catch(async err => {
                 // The server may limit channels per connection (sshd MaxSessions)
                 if (!/open failure|administratively prohibited/i.test(err.message)) throw err;
-                this.conn.release();
-                this.conn = this.pool.get(p, text => this._status(text), true);
-                await this.conn.connect();
-                return this._openShell(this.conn);
+                conn.release();
+                conn = this.conn = this.pool.get(p, text => this._status(text), options(true));
+                await conn.connect();
+                return this._openShell(conn);
             });
         } catch (err) {
-            this.failed = true;
-            this._status(`\x1b[31mconnection failed: ${err.message || err}\x1b[0m`);
-            this._status("press any key to close this pane");
-            if (this.conn) this.conn.release();
+            if (conn) conn.release();
             this.conn = null;
+            if (this.closed) return;
+            this._status(`\x1b[31m${this.t("ssh.status.failed", { error: plain(err.message || err) })}\x1b[0m`);
+            if (silent && !flags.needsUser && this.attempt < RETRY_SECONDS.length) this._scheduleRetry();
+            else this._wait(flags.needsUser ? "ssh.status.needsUser" : null);
             return;
         }
-        if (this.closed) { this.stream.close(); return; }
-        this.stream.setEncoding("utf8");
-        this.stream.on("data", d => this.emit("data", d));
-        this.stream.stderr.on("data", d => this.emit("data", String(d)));
-        this.stream.on("exit", code => { this.exitCode = code; });
-        this.stream.on("close", () => this._end(this.exitCode === undefined ? null : this.exitCode));
-        this.conn.on("close", () => this._end(null));
+        const stream = this.stream;
+        if (this.closed) { stream.close(); return; }
+        this.attempt = 0;
+        let exitCode;
+        let done = false;
+        // The connection drops without an exit status; a shell that ends reports one
+        const ended = connectionClosed => {
+            if (done || this.stream !== stream) return;
+            if (exitCode === undefined && !connectionClosed) {
+                // Some servers close the channel without a status: the connection tells
+                setTimeout(() => ended(conn.closed), 500);
+                return;
+            }
+            done = true;
+            if (exitCode === undefined && conn.closed) this._lost();
+            else this._end(exitCode === undefined ? null : exitCode);
+        };
+        stream.setEncoding("utf8");
+        stream.on("data", d => this.emit("data", d));
+        stream.stderr.on("data", d => this.emit("data", String(d)));
+        stream.on("exit", code => { exitCode = code === undefined ? null : code; });
+        stream.on("close", () => ended(conn.closed));
+        conn.once("close", () => { if (!done && this.stream === stream) { done = true; exitCode === undefined ? this._lost() : this._end(exitCode); } });
+        stream.setWindow(this.size.rows, this.size.cols, 0, 0);
+        this._setState("connected");
         this.emit("ready");
     }
 
     _openShell(conn) {
+        const window = { term: "xterm-256color", cols: this.size.cols, rows: this.size.rows };
+        const env = { LC_EXDEXEX_TUI: "0" };
         return new Promise((resolve, reject) => {
-            conn.client.shell(
-                { term: "xterm-256color", cols: this.size.cols, rows: this.size.rows },
-                { env: { LC_EXDEXEX_TUI: "0" } },
-                (err, stream) => err ? reject(err) : resolve(stream)
-            );
+            const opened = (err, stream) => err ? reject(err) : resolve(stream);
+            if (this.multiplexer) conn.client.exec(multiplexerCommand(this.multiplexer.kind, this.multiplexer.name), { pty: window, env }, opened);
+            else conn.client.shell(window, { env }, opened);
         });
+    }
+
+    _lost() {
+        if (this.closed) return;
+        this.stream = null;
+        if (this.conn) this.conn.release();
+        this.conn = null;
+        this._setState("lost");
+        this.emit("data", SCREEN_RESET);
+        this._status(`\x1b[33m${this.t("ssh.status.lost")}\x1b[0m`);
+        this._scheduleRetry();
+    }
+
+    _scheduleRetry() {
+        const seconds = RETRY_SECONDS[this.attempt++];
+        this._status(this.t("ssh.status.retry", { seconds }));
+        this._setState("lost");
+        this._retry = setTimeout(() => { this._retry = null; this.start(true); }, seconds * 1000);
     }
 
     _end(code) {
         if (this.closed) return;
         this.closed = true;
+        clearTimeout(this._retry);
         if (this.conn) this.conn.release();
         this.emit("exit", code, null);
     }
@@ -333,8 +443,15 @@ class SshShell extends EventEmitter {
     }
 
     write(data) {
-        if (this.failed) { this.failed = false; this._end(null); return; }
-        if (this.stream && !this.closed) this.stream.write(data);
+        if (this.closed) return;
+        if (this.stream) { this.stream.write(data); return; }
+        if (this.state !== "lost" && this.state !== "waiting") return;
+        if (data === "\x04") { this._end(null); return; }
+        if (!data.includes("\r")) return;
+        clearTimeout(this._retry);
+        this._retry = null;
+        this.attempt = 0;
+        this.start();
     }
 
     pause() { if (this.stream) this.stream.pause(); }
@@ -352,4 +469,4 @@ class SshShell extends EventEmitter {
     }
 }
 
-module.exports = { SshConnection, ConnectionPool, SshShell, connectionKey, LEGACY_ALGORITHMS };
+module.exports = { SshConnection, ConnectionPool, SshShell, connectionKey, multiplexerCommand, LEGACY_ALGORITHMS };

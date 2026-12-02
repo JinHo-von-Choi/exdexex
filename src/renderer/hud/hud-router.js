@@ -48,6 +48,15 @@ class HudRouter {
         this.refreshWidgets();
     }
 
+    // The SSH connection of the focused pane was made again
+    reconnected() {
+        if (!this.focus) return;
+        this.snapshot = null;
+        this.unavailable = null;
+        window.exdex.telemetry.focus(this.focus.sessionId);
+        this._badge();
+    }
+
     // Updates the HUD widgets now instead of at their next poll, so values of the previous
     // source do not stay on screen
     refreshWidgets() {
@@ -77,7 +86,8 @@ class HudRouter {
         const chain = [];
         while (host && chain.length < 8) {
             chain.unshift(host);
-            host = host.jumpHostId ? hosts.find(h => h.id === host.jumpHostId) : null;
+            const jumpId = host.jumpHostIds && host.jumpHostIds.length ? host.jumpHostIds[host.jumpHostIds.length - 1] : host.jumpHostId;
+            host = jumpId ? hosts.find(h => h.id === jumpId && !chain.includes(h)) : null;
         }
         return chain.length ? { first: chain[0], target: chain[chain.length - 1], chain } : null;
     }

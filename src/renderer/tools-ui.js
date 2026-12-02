@@ -2,6 +2,7 @@
 const bytes = require("pretty-bytes");
 const esc = v => window._escapeHtml(String(v === undefined || v === null ? "" : v));
 const clean = msg => String(msg).replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+const { deliver } = require("./paste.js");
 const LOOPBACK = ["127.0.0.1", "::1", "localhost"];
 
 class ToolsUi {
@@ -222,7 +223,7 @@ class ToolsUi {
         };
         const modal = new Modal({
             type: "custom",
-            title: snippet ? _t("snippets.editTitle") : _t("snippets.addTitle"),
+            title: s.id ? _t("snippets.editTitle") : _t("snippets.addTitle"),
             html: `<table class="host_editor">
                 <tr><td>${_t("snippets.name")}</td><td><input id="snip_name" value="${esc(s.name)}"></td></tr>
                 <tr><td>${_t("snippets.command")}</td><td><input id="snip_command" value="${esc(s.command)}" placeholder="systemctl status {{service}}"></td></tr>
@@ -245,8 +246,7 @@ class ToolsUi {
             if (!values) return;
         }
         let text = s.command.replace(/\{\{\s*([\w.-]+)\s*\}\}/g, (m, n) => values[n]);
-        text = s.autoEnter ? text.replace(/\n+$/, "") + "\r" : text.replace(/\n+$/, "");
-        window.term[window.currentTerm].write(text, true);
+        await deliver(window.currentTerm, text.replace(/\n+$/, ""), { typed: true, enter: s.autoEnter });
     }
 
     _askValues(s, names) {

@@ -50,7 +50,12 @@ function cleanHost(h) {
         identityFiles: Array.isArray(h.identityFiles) ? h.identityFiles.map(f => str(f, 1024)).filter(Boolean).slice(0, 8) : [],
         useAgent: h.useAgent !== false,
         forwardAgent: h.forwardAgent === true,
+        // One jump host, reached the way its own entry says, or a list of hops in order
         jumpHostId: str(h.jumpHostId, 64) || null,
+        jumpHostIds: Array.isArray(h.jumpHostIds) ? h.jumpHostIds.map(id => str(id, 64)).filter(Boolean).slice(0, 8) : [],
+        // tmux or zellij session to attach to after signing in
+        multiplexer: ["tmux", "zellij"].includes(h.multiplexer) ? h.multiplexer : null,
+        multiplexerSession: typeof h.multiplexerSession === "string" && /^[\w-]{1,32}$/.test(h.multiplexerSession) ? h.multiplexerSession : "exdexex",
         group: str(h.group, 60),
         tags: Array.isArray(h.tags) ? h.tags.map(t => str(t, 30)).filter(Boolean).slice(0, 20) : [],
         color: COLORS.includes(h.color) ? h.color : null,
@@ -60,6 +65,7 @@ function cleanHost(h) {
     };
     if (!host.hostname) throw new Error("A host needs a host name or address");
     if (/[\s@]/.test(host.hostname)) throw new Error("The host name cannot contain spaces or @");
+    if (host.jumpHostIds.length) host.jumpHostId = null;
     if (!host.label) host.label = host.hostname;
     return host;
 }
@@ -118,7 +124,10 @@ class HostVault {
 
     remove(id) {
         this.hosts = this.hosts.filter(h => h.id !== id);
-        this.hosts.forEach(h => { if (h.jumpHostId === id) h.jumpHostId = null; });
+        this.hosts.forEach(h => {
+            if (h.jumpHostId === id) h.jumpHostId = null;
+            h.jumpHostIds = h.jumpHostIds.filter(x => x !== id);
+        });
         this._writeHosts();
         if (this.secrets && this.secrets[id]) {
             delete this.secrets[id];
@@ -129,9 +138,25 @@ class HostVault {
     // Host profile for a connection, with its jump hosts resolved
     profile(id, seen = new Set()) {
         const h = this.get(id);
-        if (!h || seen.has(id)) return null;
-        seen.add(id);
-        return Object.assign({}, h, { jump: h.jumpHostId ? this.profile(h.jumpHostId, seen) : null });
+        if (!h) return null;
+        const p = Object.assign({}, h, { jump: null });
+        // A route that cannot be followed is an error: connecting without it would reach
+        // the host on a way the user did not choose
+        const broken = text => Object.assign(p, { jump: null, jumpError: `${h.label}: ${text}` });
+        if (seen.has(id)) return broken("the jump hosts form a loop");
+        seen = new Set(seen).add(id);
+        const hops = h.jumpHostIds.length ? h.jumpHostIds : h.jumpHostId ? [h.jumpHostId] : [];
+        // The first hop is reached by its own route, each later one through the hop before it
+        for (const hopId of hops) {
+            const hop = this.get(hopId);
+            if (!hop) return broken("a jump host does not exist");
+            if (seen.has(hopId)) return broken("the jump hosts form a loop");
+            const next = p.jump ? Object.assign({}, hop, { jump: p.jump }) : this.profile(hopId, seen);
+            if (next.jumpError) return broken(next.jumpError);
+            seen.add(hopId);
+            p.jump = next;
+        }
+        return p;
     }
 
     _writeHosts() {

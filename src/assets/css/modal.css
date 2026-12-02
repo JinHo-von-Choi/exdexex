@@ -249,3 +249,41 @@ details#shortcutsHelpAccordeon2 table td:nth-child(3) input[type="checkbox"] {
     max-height: 50vh;
     outline: none !important;
 }
+
+/* Confirmation before text or a link of the terminal is used */
+pre.paste_preview,
+p.link_address {
+    max-width: 70vw;
+    max-height: 40vh;
+    margin: 1vh 0;
+    padding: 1vh;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-family: var(--font_mono);
+    font-size: 1.4vh;
+    border: 0.1vh solid rgba(var(--color_r), var(--color_g), var(--color_b), 0.5);
+    user-select: text;
+}
+
+div#notices {
+    position: fixed;
+    right: 1.5vh;
+    bottom: 1.5vh;
+    z-index: 2600;
+    max-width: 45vh;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8vh;
+}
+div#notices > div {
+    padding: 1vh 1.5vh;
+    font-family: var(--font_main);
+    font-size: 1.5vh;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+    color: rgb(var(--color_r), var(--color_g), var(--color_b));
+    background: var(--color_light_black);
+    border: 0.15vh solid rgb(var(--color_r), var(--color_g), var(--color_b));
+}
+div#notices b { display: block; }

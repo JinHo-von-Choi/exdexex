@@ -56,3 +56,22 @@ test("with a real keyring the OS protects the key and no password is asked", asy
         fs.rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test("jump hosts are followed in order, and a route that cannot be followed is an error", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exdexex-vault-"));
+    try {
+        const v = new HostVault(dir, fakeSafeStorage("basic_text"), "linux");
+        const save = (id, extra) => v.save(Object.assign({ id, label: id, hostname: `${id}.example` }, extra));
+        save("a"); save("b", { jumpHostId: "x" }); save("x");
+        save("t", { jumpHostIds: ["a", "b"] });
+        const route = p => (p ? [p.label, ...route(p.jump)] : []);
+        assert.deepStrictEqual(route(v.profile("t")), ["t", "b", "a"]);
+        assert.deepStrictEqual(route(v.profile("b")), ["b", "x"], "a host used as a hop keeps its own route");
+        save("x", { jumpHostId: "b" });
+        assert.match(v.profile("b").jumpError, /loop/);
+        save("gone", { jumpHostId: "nobody" });
+        assert.match(v.profile("gone").jumpError, /does not exist/);
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});

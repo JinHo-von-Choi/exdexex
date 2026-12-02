@@ -20,8 +20,8 @@
     "prebuild-linux": "rsync -a --info=progress2 src/ prebuild-src --exclude node_modules --exclude renderer/dist && node prebuild-minify.js && cd prebuild-src && npm install && cd .. && node tools/remove-optional-native.js prebuild-src && node tools/build-renderer.js prebuild-src --minify",
     "prebuild-darwin": "rsync -a src/ prebuild-src --exclude node_modules --exclude renderer/dist && node prebuild-minify.js && cd prebuild-src && npm install && cd .. && node tools/remove-optional-native.js prebuild-src && node tools/build-renderer.js prebuild-src --minify",
     "prebuild-windows": "mkdir prebuild-src && xcopy src\\* prebuild-src\\ /E /C /Q /Y && node prebuild-minify.js && cd prebuild-src && npm install && cd .. && node tools/remove-optional-native.js prebuild-src && node tools/build-renderer.js prebuild-src --minify",
-    "build-linux": "./node_modules/.bin/electron-builder build -l --x64 --arm64",
-    "build-darwin": "./node_modules/.bin/electron-builder build -m",
+    "build-linux": "./node_modules/.bin/electron-builder build -l --x64 --arm64 -c.electronFuses.runAsNode=true -c.electronFuses.enableEmbeddedAsarIntegrityValidation=false",
+    "build-darwin": "./node_modules/.bin/electron-builder build -m -c.electronFuses.resetAdHocDarwinSignature=true",
     "build-windows": "node_modules\\.bin\\electron-builder build -w",
     "postbuild-linux": "rm -R prebuild-src",
     "postbuild-darwin": "rm -R prebuild-src",
@@ -55,6 +55,13 @@
     },
     "forceCodeSigning": false,
     "npmRebuild": true,
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true
+    },
     "artifactName": "exDEXex-${os}-${arch}.${ext}",
     "linux": {
       "target": [
@@ -151,6 +158,7 @@
     "tar": "^7.5.24"
   },
   "devDependencies": {
+    "@electron/fuses": "2.1.3",
     "esbuild": "0.28.2",
     "playwright-core": "1.65.1"
   }

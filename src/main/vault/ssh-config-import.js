@@ -126,7 +126,7 @@ function importConfig(file = path.join(os.homedir(), ".ssh", "config"), home = o
                     break;
                 }
                 case "identityfile": h.identityFiles.push(expandHome(v, home)); break;
-                case "proxyjump": if (h.proxyJump === undefined) h.proxyJump = v.toLowerCase() === "none" ? null : v; break;
+                case "proxyjump": if (h.proxyJump === undefined) h.proxyJump = v.toLowerCase() === "none" ? null : l.args.join(""); break;
                 case "forwardagent": if (h.forwardAgentRequested === undefined) h.forwardAgentRequested = /^(yes|true)$/i.test(v); break;
             }
         }

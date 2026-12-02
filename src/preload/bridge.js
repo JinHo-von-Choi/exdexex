@@ -68,7 +68,7 @@ const bridge = {
         list: () => invoke("session:list"),
         create: cwd => invoke("session:create", { cwd }),
         close: id => invoke("session:close", id),
-        createSsh: hostId => invoke("session:create-ssh", hostId),
+        createSsh: (hostId, wait = false) => invoke("session:create-ssh", hostId, wait),
         // The port arrives as a "message" event of the page (see above)
         attach: id => invoke("session:attach", id)
     },
@@ -85,6 +85,12 @@ const bridge = {
     vault: {
         exportTo: password => invoke("vault:export", password),
         importFrom: password => invoke("vault:import", password)
+    },
+    // Shell integration on the server of an SSH session
+    shellIntegration: {
+        plan: s => invoke("shell-integration:plan", s),
+        install: s => invoke("shell-integration:install", s),
+        remove: s => invoke("shell-integration:remove", s)
     },
     sftp: {
         home: s => invoke("sftp:home", s),

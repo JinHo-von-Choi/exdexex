@@ -3,19 +3,16 @@
 const { app, ipcMain, shell } = require("electron");
 const fs = require("fs");
 const path = require("path");
+const { fromWindow } = require("./sender.js");
 const { spawn, execFile } = require("child_process");
 const update = require("../update.js");
 
 function setup({ getWindow, signale }) {
-    const isAppWindow = sender => {
-        const win = getWindow();
-        return win && !win.isDestroyed() && sender === win.webContents;
-    };
     let result = null;
     let busy = false;
 
     ipcMain.handle("update:check", async e => {
-        if (!isAppWindow(e.sender)) throw new Error("Not allowed");
+        if (!fromWindow(e)) throw new Error("Not allowed");
         result = await update.check(app.getVersion(), { packaged: app.isPackaged });
         return {
             current: result.current,
@@ -27,14 +24,14 @@ function setup({ getWindow, signale }) {
     });
 
     ipcMain.handle("update:open-notes", e => {
-        if (!isAppWindow(e.sender) || !result) return false;
+        if (!fromWindow(e) || !result) return false;
         shell.openExternal(result.latest.url);
         return true;
     });
 
     // Resolves with { done: "restart" | "installer" | "dmg" }; progress goes to "update:progress"
     ipcMain.handle("update:install", async e => {
-        if (!isAppWindow(e.sender) || !result || !result.asset) throw new Error("No update to install");
+        if (!fromWindow(e) || !result || !result.asset) throw new Error("No update to install");
         if (busy) throw new Error("An update is already being installed");
         busy = true;
         const send = (channel, data) => { if (!e.sender.isDestroyed()) e.sender.send(channel, data); };

@@ -90,6 +90,11 @@ class Workspace {
         return null;
     }
 
+    // An SSH pane of the last run: connected at once, or on Enter (setting reconnectOnStart)
+    _restoreSsh(hostId) {
+        return window.exdex.sessions.createSsh(hostId, window.settings.reconnectOnStart === false);
+    }
+
     async restore() {
         const layout = await window.exdex.workspace.get();
         const running = new Set((await window.exdex.sessions.list()).map(s => s.id));
@@ -118,7 +123,7 @@ class Workspace {
                     continue;
                 }
                 node.session = node.kind === "ssh"
-                    ? await window.exdex.sessions.createSsh(node.hostId)
+                    ? await this._restoreSsh(node.hostId)
                     : await window.exdex.sessions.create(node.cwd);
             }
         }
@@ -285,6 +290,7 @@ class Workspace {
             role: "client",
             parentId: `pane-${node.pane}`,
             sessionId: node.session,
+            paneId: node.pane,
             onUserInput: data => this._broadcastInput(node.pane, data)
         });
         window.term[node.pane] = term;
@@ -294,6 +300,20 @@ class Workspace {
             if (t && t.focus === node.pane) this._updateTabTitle(t);
         };
         term.onclose = () => this.closePane(node.pane, true);
+        let generation = null;
+        term.onconnection = ({ state, generation: current }) => {
+            const el = this.paneEls.get(node.pane);
+            if (el) el.classList.toggle("disconnected", state === "lost" || state === "waiting");
+            // Broadcast was approved for the connections of that moment
+            if (this.broadcast && this._broadcastKey() !== this._broadcastApproved) this._stopBroadcast();
+            const again = state === "connected" && generation !== null && generation !== current;
+            if (state === "connected") generation = current;
+            // Files and server panels of the new connection
+            if (again && window.currentTerm === node.pane) {
+                if (window.hud) window.hud.reconnected();
+                if (window.fsDisp) window.fsDisp.followTab();
+            }
+        };
     }
 
     _updateClasses() {
@@ -344,6 +364,7 @@ class Workspace {
             term.resendCWD();
         }
         if (window.fsDisp) window.fsDisp.followTab();
+        if (window.onCommandsChanged) window.onCommandsChanged(paneId);
         const node = this._panesOf(tab.root).find(n => n.pane === paneId);
         if (window.hud && node) window.hud.setFocus({ id: node.session, kind: node.kind, meta: { label: node.label, hostId: node.hostId } });
         this.onFocus(paneId);
@@ -353,6 +374,15 @@ class Workspace {
     focusedNode() {
         const tab = this._activeTab();
         return tab ? this._panesOf(tab.root).find(n => n.pane === tab.focus) || null : null;
+    }
+
+    // Session id of a pane connected to a saved host, or null
+    sessionOfHost(hostId) {
+        for (const tab of this.tabs) {
+            const node = this._panesOf(tab.root).find(n => n.kind === "ssh" && n.hostId === hostId);
+            if (node) return node.session;
+        }
+        return null;
     }
 
     nextTab(step = 1) {
@@ -530,7 +560,9 @@ class Workspace {
 
     // Sessions that receive broadcast input, as one string (to notice when they change)
     _broadcastKey() {
-        return this._panesOf(this._activeTab().root).map(n => n.session).sort().join(",");
+        return this._panesOf(this._activeTab().root)
+            .map(n => `${n.session}:${window.term[n.pane] ? `${window.term[n.pane].generation}${window.term[n.pane].connection || ""}` : ""}`)
+            .sort().join(",");
     }
 
     // Turning broadcast on with a "production" host among the panes asks first. The answer
@@ -538,8 +570,7 @@ class Workspace {
     // stops and has to be turned on (and confirmed) again.
     async toggleBroadcast() {
         if (this.broadcast) {
-            this.broadcast = false;
-            this._updateClasses();
+            this._stopBroadcast();
             return;
         }
         const panes = this._panesOf(this._activeTab().root);
@@ -562,14 +593,29 @@ class Workspace {
         });
     }
 
-    // Keystrokes and pastes typed into a pane of the active tab also go to its other panes.
+    // Panes that get text sent to `paneId` in one piece (pastes, snippets): the pane itself
+    // or, with broadcast on, all panes of its tab. key: to notice when they change
+    inputTargets(paneId, broadcast = true) {
+        const tab = this._tabOfPane(paneId);
+        if (!tab) return { panes: [], key: "" };
+        if (broadcast && this.broadcast && this._broadcastKey() !== this._broadcastApproved) this._stopBroadcast();
+        const all = this._panesOf(tab.root).filter(n => window.term[n.pane]);
+        const panes = broadcast && this.broadcast && tab === this._activeTab() ? all : all.filter(n => n.pane === paneId);
+        return { panes, key: panes.map(n => `${n.pane}:${n.session}`).join(",") };
+    }
+
+    _stopBroadcast() {
+        this.broadcast = false;
+        this._updateClasses();
+    }
+
+    // Keystrokes typed into a pane of the active tab also go to its other panes.
     // Replies the terminal sends by itself (to programs' queries) stay in their pane.
     _broadcastInput(fromPane, data) {
         if (!this.broadcast || TERMINAL_REPLY.test(data)) return;
         if (this._broadcastKey() !== this._broadcastApproved) {
             // The panes changed since broadcast was turned on
-            this.broadcast = false;
-            this._updateClasses();
+            this._stopBroadcast();
             return;
         }
         const tab = this._activeTab();

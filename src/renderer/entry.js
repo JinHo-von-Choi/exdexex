@@ -1,6 +1,7 @@
 // Entry of the window's script bundle (tools/build-renderer.js). The interface classes are
 // globals because the scripts and the HTML they build refer to them by name.
 require("./exdex.js");
+require("./notice.js");
 
 const classes = [
     require("../classes/modal.class.js"),
@@ -19,6 +20,7 @@ const classes = [
     require("../classes/locationGlobe.class.js"),
     require("../classes/ramwatcher.class.js"),
     require("../classes/toplist.class.js"),
+    require("../classes/commandList.class.js"),
     require("../classes/fuzzyFinder.class.js"),
     require("../classes/audiofx.class.js")
 ];

@@ -195,6 +195,22 @@ window.openSettings = async () => {
                         </select></td>
                     </tr>
                     <tr>
+                        <td>shellIntegration</td>
+                        <td>${_t("settings.shellIntegration")}</td>
+                        <td><select id="settingsEditor-shellIntegration">
+                            <option>${window.settings.shellIntegration !== false}</option>
+                            <option>${window.settings.shellIntegration === false}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
+                        <td>reconnectOnStart</td>
+                        <td>${_t("settings.reconnectOnStart")}</td>
+                        <td><select id="settingsEditor-reconnectOnStart">
+                            <option>${window.settings.reconnectOnStart !== false}</option>
+                            <option>${window.settings.reconnectOnStart === false}</option>
+                        </select></td>
+                    </tr>
+                    <tr>
                         <td>hideDotfiles</td>
                         <td>${_t("settings.hideDotfiles")}</td>
                         <td><select id="settingsEditor-hideDotfiles">
@@ -285,6 +301,8 @@ window.writeSettingsFile = () => {
         keepGeometry: (document.getElementById("settingsEditor-keepGeometry").value === "true"),
         excludeThreadsFromToplist: (document.getElementById("settingsEditor-excludeThreadsFromToplist").value === "true"),
         hideDotfiles: (document.getElementById("settingsEditor-hideDotfiles").value === "true"),
+        reconnectOnStart: (document.getElementById("settingsEditor-reconnectOnStart").value === "true"),
+        shellIntegration: (document.getElementById("settingsEditor-shellIntegration").value === "true"),
         fsListView: (document.getElementById("settingsEditor-fsListView").value === "true"),
         experimentalGlobeFeatures: (document.getElementById("settingsEditor-experimentalGlobeFeatures").value === "true"),
         experimentalFeatures: (document.getElementById("settingsEditor-experimentalFeatures").value === "true")

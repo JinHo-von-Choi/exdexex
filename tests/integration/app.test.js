@@ -238,6 +238,63 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         assert.match(await banner(11180, { host: "exdexex-it-target", port: 22 }), /^SSH-2\.0-OpenSSH/);
     });
 
+    await t.test("a lost connection comes back in the same pane, with its tmux session, files and tunnels", async () => {
+        await page.evaluate(async () => {
+            const b = (await window.exdex.hosts.list()).find(h => h.label === "it-bastion");
+            await window.exdex.hosts.save({ ...b, multiplexer: "tmux" });
+        });
+        const before = await tabs();
+        await openHost("it-bastion");
+        await answerPrompts(async () => (await tabs()) > before && /\[exdexex[^\]]*\]|tester@/.test(await terminalText()), "");
+        await delay(1500);
+        await typeInTerminal("sleep 98765 &");
+        await typeInTerminal("echo MARK_$((40+2))");
+        await waitForText(/MARK_42/);
+        const pane = await page.evaluate(() => window.currentTerm);
+        const started = await docker("exdexex-it-bastion", "pgrep -f 'sleep 98765'");
+
+        await page.evaluate(() => window.workspace.split("row"));
+        await page.evaluate(() => window.workspace.toggleBroadcast());
+        assert.ok(await page.evaluate(() => window.workspace.broadcast));
+        await page.evaluate(p => window.workspace.focusPane(p), pane);
+        await docker("exdexex-it-bastion", "pkill -u tester sshd; true").catch(() => {});
+        await page.waitForFunction(p => window.term[p] && window.term[p].connection === "lost", pane, { timeout: 20000 });
+        assert.strictEqual(await page.evaluate(() => window.workspace.broadcast), false, "broadcast stops when a pane loses its connection");
+        await page.waitForFunction(p => window.term[p].connection === "connected", pane, { timeout: 30000 });
+        await waitForText(/MARK_42/);
+        assert.strictEqual(await docker("exdexex-it-bastion", "pgrep -f 'sleep 98765'"), started, "the program kept running");
+        await page.waitForFunction(() => window.fsDisp.remote && window.fsDisp.dirpath === "/home/tester" && !window.fsDisp.failed, null, { timeout: 20000 });
+        const end = Date.now() + 20000;
+        while (!(await page.evaluate(() => window.exdex.tunnels.list())).every(x => x.active)) {
+            if (Date.now() > end) await failWithScreenshot("tunnels", `Not all tunnels came back: ${JSON.stringify(await page.evaluate(() => window.exdex.tunnels.list()))}`);
+            await delay(300);
+        }
+        assert.match(await banner(15122), /^SSH-2\.0-OpenSSH/);
+        // The password of it-target is not saved: nothing asks for it until Enter is pressed
+        assert.strictEqual(await modal(T["ssh.passwordTitle"]).count(), 0);
+        await page.waitForFunction(() => Object.values(window.term).some(x => x.connection === "waiting"), null, { timeout: 60000 }).catch(async () => {
+            const panes = await page.evaluate(() => Object.values(window.term).map(t => {
+                const b = t.term.buffer.active;
+                return `${t.connection}: ${Array.from({ length: b.length }, (_, i) => b.getLine(i).translateToString(true)).join("\n").trim().split("\n").slice(-8).join(" | ")}`;
+            }));
+            await failWithScreenshot("waiting", `No pane waits for the password:\n${panes.join("\n")}`);
+        });
+        assert.strictEqual(await modal(T["ssh.passwordTitle"]).count(), 0);
+    });
+
+    await t.test("the shell integration installs on a server and is removed without a trace", async () => {
+        const state = () => docker("exdexex-it-bastion", "cd ~; sha256sum .bashrc .zshrc 2>&1; ls -d .config/exdexex .config/fish 2>/dev/null; true");
+        await docker("exdexex-it-bastion", "printf 'PS1=\"z> \"' > ~/.zshrc");
+        const clean = await state();
+        const session = await page.evaluate(() => window.workspace.sessionOfHost ? window.exdex.sessions.list().then(l => l.find(s => s.meta.label === "it-bastion").id) : null);
+        for (let i = 0; i < 2; i++) await page.evaluate(s => window.exdex.shellIntegration.install(s), session);
+        assert.match(await docker("exdexex-it-bastion", "grep -c 'exDEXex shell integration >>>' ~/.bashrc ~/.zshrc"), /bashrc:1\n.*zshrc:1/);
+        const marks = await docker("exdexex-it-bastion", "printf 'false\\nexit\\n' | script -qc 'bash -i' /dev/null | od -c | tr -d ' \\n' | grep -o '133;[ABCD]' | sort -u | tr '\\n' ' '");
+        assert.match(marks, /133;A 133;B 133;C 133;D/);
+        await page.evaluate(s => window.exdex.shellIntegration.remove(s), session);
+        assert.strictEqual(await state(), clean);
+    });
+
     await t.test("the window had no uncaught errors", () => {
         assert.deepStrictEqual(pageErrors, []);
     });

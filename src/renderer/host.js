@@ -64,6 +64,7 @@ const host = {
     openPath: p => call("openPath", p),
     openExternal: url => call("openExternal", url),
     clipboardRead: () => call("clipboardRead"),
+    clipboardWrite: text => call("clipboardWrite", text),
     uptime: () => sync("uptime"),
     displays: () => sync("displays"),
     geoip: ip => sync("geoip", ip),

@@ -1,11 +1,12 @@
 // Checks GitHub for a newer release, downloads the installer that matches how this copy
-// was installed, and verifies it against the SHA-256 digest GitHub lists for the file.
+// was installed, and verifies it against the signed list of the release (release.json).
 // Used by the desktop interface (classes/updateChecker.class.js) and by exdexex-tui.
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const https = require("https");
 const crypto = require("crypto");
+const signedList = require("./shared/signed-list.js");
 
 const REPO = "JinHo-von-Choi/exdexex";
 const RELEASES_URL = `https://github.com/${REPO}/releases`;
@@ -66,13 +67,21 @@ function get(url, redirects = 0) {
     });
 }
 
-// Latest published release: { version, tag, url, assets: [{ name, size, url, sha256 }] }
+// Body of a small download
+async function fetchBytes(url, max = 4 * 1024 * 1024) {
+    const parts = [];
+    let size = 0;
+    for await (const chunk of await get(url)) {
+        size += chunk.length;
+        if (size > max) throw new Error("The answer is too large");
+        parts.push(chunk);
+    }
+    return Buffer.concat(parts);
+}
+
+// Latest published release: { version, tag, url, assets: [{ name, size, url }] }
 async function fetchLatest() {
-    const res = await get(`https://api.github.com/repos/${REPO}/releases/latest`);
-    let body = "";
-    res.setEncoding("utf8");
-    for await (const chunk of res) body += chunk;
-    const data = JSON.parse(body);
+    const data = JSON.parse((await fetchBytes(`https://api.github.com/repos/${REPO}/releases/latest`)).toString("utf8"));
     const tag = String(data.tag_name || "");
     if (!/^v?\d+\.\d+\.\d+/.test(tag)) throw new Error(`Unexpected release tag: ${tag}`);
     return {
@@ -82,10 +91,28 @@ async function fetchLatest() {
         assets: (data.assets || []).map(a => ({
             name: String(a.name),
             size: Number(a.size) || 0,
-            url: String(a.browser_download_url),
-            sha256: /^sha256:[0-9a-f]{64}$/.test(String(a.digest)) ? String(a.digest).slice(7) : null
+            url: String(a.browser_download_url)
         }))
     };
+}
+
+// Assets of a release that its signed list names, with the size and SHA-256 of the list.
+// The list must be signed and made for exactly this release.
+function signedAssets(latest, listBytes, signature, keys) {
+    const list = signedList.open("release", listBytes, signature, keys);
+    if (list.version !== latest.version || list.tag !== latest.tag) throw new Error("The signed list belongs to another release");
+    return (Array.isArray(list.files) ? list.files : []).flatMap(f => {
+        const asset = latest.assets.find(a => a.name === f.name);
+        return asset && /^[0-9a-f]{64}$/.test(f.sha256) && Number.isSafeInteger(f.size)
+            ? [{ name: asset.name, url: asset.url, size: f.size, sha256: f.sha256 }] : [];
+    });
+}
+
+async function fetchSignedAssets(latest) {
+    const url = name => (latest.assets.find(a => a.name === name) || {}).url;
+    if (!url("release.json") || !url("release.json.sig")) throw new Error(`Release ${latest.tag} is not signed, so it is not installed`);
+    const [list, signature] = await Promise.all([fetchBytes(url("release.json")), fetchBytes(url("release.json.sig"), 4096)]);
+    return signedAssets(latest, list, signature.toString("latin1"));
 }
 
 // How this copy was installed, which decides the file to download and how to apply it:
@@ -121,24 +148,27 @@ function pickAsset(assets, kind, arch = process.arch) {
     return assets.find(x => pattern.test(x.name)) || null;
 }
 
-// Compares the running version with the latest release
+// Compares the running version with the latest release. An older or equal release is never
+// offered, and a newer one only with a valid signature.
 async function check(currentVersion, opts) {
     const latest = await fetchLatest();
     const kind = installKind(opts);
+    const newer = compareVersions(latest.version, currentVersion) > 0;
+    const assets = newer ? await fetchSignedAssets(latest) : [];
     return {
         current: currentVersion,
         latest,
-        newer: compareVersions(latest.version, currentVersion) > 0,
+        newer,
         kind,
-        asset: kind ? pickAsset(latest.assets, kind, opts && opts.arch) : null
+        asset: kind ? pickAsset(assets, kind, opts && opts.arch) : null
     };
 }
 
 // Downloads the asset into a new private temporary folder. Rejects when the size or the
-// SHA-256 digest does not match. onProgress(receivedBytes, totalBytes)
+// SHA-256 of the signed list does not match. onProgress(receivedBytes, totalBytes)
 async function download(asset, onProgress) {
-    // Without a published digest there is nothing to check the file against
-    if (!asset.sha256) throw new Error(`The release lists no SHA-256 digest for ${asset.name}, so it is not installed`);
+    // Only files of a signed list have a digest
+    if (!asset.sha256) throw new Error(`The signed list has no SHA-256 digest for ${asset.name}, so it is not installed`);
     const res = await get(asset.url);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "exdexex-update-"));
     const file = path.join(dir, path.basename(asset.name));
@@ -159,7 +189,7 @@ async function download(asset, onProgress) {
             res.pipe(out);
         });
         if (asset.size && received !== asset.size) throw new Error(`Download incomplete (${received} of ${asset.size} bytes)`);
-        if (hash.digest("hex") !== asset.sha256) throw new Error("Downloaded file does not match the SHA-256 digest of the release");
+        if (hash.digest("hex") !== asset.sha256) throw new Error("Downloaded file does not match the signed list of the release");
     } catch (e) {
         fs.rmSync(dir, { recursive: true, force: true });
         throw e;
@@ -176,4 +206,4 @@ function replaceAppImage(downloaded, target) {
     fs.renameSync(tmp, target);
 }
 
-module.exports = { REPO, RELEASES_URL, isAllowedUrl, compareVersions, fetchLatest, installKind, pickAsset, check, download, replaceAppImage };
+module.exports = { REPO, RELEASES_URL, DOWNLOAD_HOSTS, isAllowedUrl, signedAssets, compareVersions, fetchLatest, installKind, pickAsset, check, download, replaceAppImage };

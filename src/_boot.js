@@ -22,7 +22,9 @@ signale.time("Startup");
 
 const electron = require("electron");
 const ipc = electron.ipcMain;
-ipc.handle("get-cli-args", () => process.argv);
+const { useWindow, fromWindow } = require("./main/sender.js");
+useWindow(() => win);
+ipc.handle("get-cli-args", e => fromWindow(e) ? process.argv : []);
 const path = require("path");
 const url = require("url");
 const fs = require("fs");
@@ -31,7 +33,7 @@ const getShellEnv = require("./shell-env.js");
 
 const LOG_LEVELS = ["debug", "info", "note", "warn", "error", "success", "complete", "pending", "watch"];
 ipc.on("log", (e, type, content) => {
-    if (!LOG_LEVELS.includes(type)) return;
+    if (!fromWindow(e) || !LOG_LEVELS.includes(type)) return;
     signale[type](String(content));
 });
 
@@ -64,6 +66,7 @@ if (!fs.existsSync(settingsFile)) {
     fs.writeFileSync(settingsFile, JSON.stringify({
         shell: (process.platform === "win32") ? "powershell.exe" : "bash",
         shellArgs: '',
+        shellIntegration: true,
         cwd: electron.app.getPath("userData"),
         keyboard: "en-US",
         theme: "tron",
@@ -83,6 +86,7 @@ if (!fs.existsSync(settingsFile)) {
         allowWindowed: false,
         excludeThreadsFromToplist: true,
         hideDotfiles: false,
+        reconnectOnStart: true,
         fsListView: false,
         experimentalGlobeFeatures: false,
         experimentalFeatures: false
@@ -110,6 +114,9 @@ const DEFAULT_SHORTCUTS = [
     { type: "app", trigger: "Ctrl+Shift+J", action: "HOSTS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+R", action: "TUNNELS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+U", action: "SNIPPETS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Up", action: "BLOCK_PREVIOUS", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+Down", action: "BLOCK_NEXT", enabled: true },
+    { type: "app", trigger: "Ctrl+Shift+X", action: "BLOCK_FAILED", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+S", action: "SETTINGS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+K", action: "SHORTCUTS", enabled: true },
     { type: "app", trigger: "Ctrl+Shift+F", action: "FUZZY_SEARCH", enabled: true },
@@ -305,6 +312,17 @@ app.on('ready', async () => {
         TERM_PROGRAM_VERSION: app.getVersion()
     }, settings.env);
 
+    const shellIntegration = require("./main/sessions/shell-integration.js");
+    const integrationDir = path.join(electron.app.getPath("userData"), "shell-integration");
+    if (settings.shellIntegration !== false) {
+        try {
+            shellIntegration.copyScripts(integrationDir);
+        } catch (err) {
+            signale.warn(`Shell integration not available: ${err.message}`);
+            settings.shellIntegration = false;
+        }
+    }
+
     const { SessionManager } = require("./main/sessions/session-manager.js");
     const { WorkspaceStore } = require("./main/workspace-store.js");
     sessions = new SessionManager();
@@ -338,14 +356,13 @@ app.on('ready', async () => {
 
     createWindow(settings);
 
-    const isAppWindow = sender => win && !win.isDestroyed() && sender === win.webContents;
     let attachedOnce = false;
 
-    ipc.handle("session:list", e => isAppWindow(e.sender) ? sessions.list() : []);
+    ipc.handle("session:list", e => fromWindow(e) ? sessions.list() : []);
 
     // opts.cwd: starting directory, usually the one of the focused pane
     ipc.handle("session:create", (e, opts) => {
-        if (!isAppWindow(e.sender)) return null;
+        if (!fromWindow(e)) return null;
         if (sessions.list().length >= MAX_SESSIONS) return null;
         let cwd = opts && typeof opts.cwd === "string" ? opts.cwd : "";
         try {
@@ -353,18 +370,21 @@ app.on('ready', async () => {
         } catch (err) {
             cwd = settings.cwd;
         }
-        const session = sessions.createLocal({
+        // Arguments from the settings mean the user starts the shell their own way
+        const integrated = settings.shellIntegration !== false && !settings.shellArgs
+            ? shellIntegration.integrate(settings.shell, cleanEnv, integrationDir) : null;
+        const session = sessions.createLocal(Object.assign({
             shell: settings.shell,
             args: settings.shellArgs || "",
             cwd,
             env: cleanEnv
-        });
+        }, integrated));
         signale.success(`Shell started (${session.id.slice(0, 8)})`);
         return session.id;
     });
 
     ipc.handle("session:attach", (e, id) => {
-        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        if (!fromWindow(e) || typeof id !== "string") return false;
         const ok = sessions.attach(id, e.sender);
         if (ok && !attachedOnce) {
             attachedOnce = true;
@@ -375,7 +395,7 @@ app.on('ready', async () => {
     });
 
     ipc.handle("session:close", (e, id) => {
-        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        if (!fromWindow(e) || typeof id !== "string") return false;
         if (!sessions.get(id)) return false;
         sessions.close(id);
         if (sessions.list().length === 0) app.quit();
@@ -390,6 +410,9 @@ app.on('ready', async () => {
 
     // Questions to the user (passwords, host keys...) are asked in the window
     const pendingPrompts = new Map();
+    // Texts of the main process that the user sees in the window
+    const i18n = require("./i18n/index.js");
+    const tr = i18n.translator(i18n.pickLanguage(settings.language, app.getLocale()));
     const prompt = request => new Promise(resolve => {
         if (!win || win.isDestroyed()) return resolve(null);
         const id = require("crypto").randomUUID();
@@ -397,7 +420,7 @@ app.on('ready', async () => {
         win.webContents.send("ssh:prompt", id, request);
     });
     ipc.handle("ssh:prompt-answer", (e, id, answer) => {
-        if (!isAppWindow(e.sender)) return false;
+        if (!fromWindow(e)) return false;
         const resolve = pendingPrompts.get(id);
         if (!resolve) return false;
         pendingPrompts.delete(id);
@@ -411,8 +434,9 @@ app.on('ready', async () => {
     // connecting at the same time share the one question, and a cancel holds for the session
     let unlocking = null, unlockDeclined = false;
     const secrets = {
-        get: async id => {
-            if (!unlockDeclined && await vault.status() === "locked") {
+        // silent: never ask; a locked store then has no secrets
+        get: async (id, { silent = false } = {}) => {
+            if (!silent && !unlockDeclined && await vault.status() === "locked") {
                 unlocking = unlocking || (async () => {
                     const a = await prompt({ type: "vault-unlock" });
                     if (!a) { unlockDeclined = true; return; }
@@ -450,18 +474,18 @@ app.on('ready', async () => {
         secrets: { get: secrets.get, set: (id, data) => { secrets.set(id, data).catch(err => signale.warn(`Could not save the secret: ${err.message}`)); } }
     });
 
-    ipc.handle("hosts:list", e => isAppWindow(e.sender) ? vault.list() : []);
+    ipc.handle("hosts:list", e => fromWindow(e) ? vault.list() : []);
     ipc.handle("hosts:save", (e, host) => {
-        if (!isAppWindow(e.sender)) return null;
+        if (!fromWindow(e)) return null;
         return vault.save(host);
     });
     ipc.handle("hosts:remove", (e, id) => {
-        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        if (!fromWindow(e) || typeof id !== "string") return false;
         vault.remove(id);
         return true;
     });
     ipc.handle("hosts:import-ssh-config", e => {
-        if (!isAppWindow(e.sender)) return null;
+        if (!fromWindow(e)) return null;
         const { importConfig } = require("./main/vault/ssh-config-import.js");
         const { hosts, skipped } = importConfig();
         let added = 0, updated = 0;
@@ -469,21 +493,21 @@ app.on('ready', async () => {
         const ids = new Map();
         for (const h of hosts) {
             const existing = byLabel.get(h.alias);
-            const saved = vault.save({
-                id: existing ? existing.id : undefined,
+            const saved = vault.save(Object.assign({}, existing, {
                 label: h.alias, hostname: h.hostname, port: h.port, username: h.user || "",
-                identityFiles: h.identityFiles, forwardAgent: false,
-                group: existing ? existing.group : "ssh config", tags: existing ? existing.tags : []
-            });
+                identityFiles: h.identityFiles, forwardAgent: false, jumpHostId: null, jumpHostIds: [],
+                group: existing ? existing.group : "ssh config"
+            }));
             ids.set(h.alias, saved.id);
             existing ? updated++ : added++;
         }
-        // ProxyJump names another Host of the file
+        // ProxyJump names other Hosts of the file, in the order they are passed
         for (const h of hosts) {
             if (!h.proxyJump) continue;
-            const jump = ids.get(h.proxyJump.split(",")[0]);
-            if (jump) vault.save(Object.assign({}, vault.get(ids.get(h.alias)), { jumpHostId: jump }));
-            else skipped.push({ reason: "proxyjump-unknown", value: `${h.alias}: ${h.proxyJump}` });
+            const hops = h.proxyJump.split(",").map(name => name.trim()).filter(Boolean).map(name => ids.get(name));
+            if (hops.length && hops.every(Boolean)) {
+                vault.save(Object.assign({}, vault.get(ids.get(h.alias)), hops.length > 1 ? { jumpHostIds: hops } : { jumpHostId: hops[0] }));
+            } else skipped.push({ reason: "proxyjump-unknown", value: `${h.alias}: ${h.proxyJump}` });
         }
         hosts.filter(h => h.skippedKeywords.length).forEach(h => skipped.push({ reason: "command", value: `${h.alias}: ${h.skippedKeywords.join(", ")}` }));
         return { added, updated, skipped, forwardAgentRequested: hosts.filter(h => h.forwardAgentRequested).map(h => h.alias) };
@@ -494,7 +518,7 @@ app.on('ready', async () => {
     const vaultCrypto = require("./main/vault/vault-crypto.js");
     const VAULT_FILTERS = [{ name: "exDEXex vault", extensions: ["exdexvault"] }];
     ipc.handle("vault:export", async (e, password) => {
-        if (!isAppWindow(e.sender) || typeof password !== "string") throw new Error("Not allowed");
+        if (!fromWindow(e) || typeof password !== "string") throw new Error("Not allowed");
         if (await vault.status() === "locked") {
             const a = await prompt({ type: "vault-unlock" });
             if (!a) return { canceled: true };
@@ -511,7 +535,7 @@ app.on('ready', async () => {
         return { file: filePath, hosts: data.hosts.length, secrets: Object.keys(data.secrets).length };
     });
     ipc.handle("vault:import", async (e, password) => {
-        if (!isAppWindow(e.sender) || typeof password !== "string") throw new Error("Not allowed");
+        if (!fromWindow(e) || typeof password !== "string") throw new Error("Not allowed");
         const { canceled, filePaths } = await dialog.showOpenDialog(win, { properties: ["openFile"], filters: VAULT_FILTERS });
         if (canceled || !filePaths.length) return { canceled: true };
         if (fs.statSync(filePaths[0]).size > 16 * 1024 * 1024) throw new Error("This is not an exDEXex vault file");
@@ -526,14 +550,22 @@ app.on('ready', async () => {
         return { hosts: result.hosts, secrets: saved, secretsInFile: result.secrets.length };
     });
 
-    ipc.handle("session:create-ssh", async (e, hostId) => {
-        if (!isAppWindow(e.sender) || typeof hostId !== "string") return null;
+    ipc.handle("session:create-ssh", async (e, hostId, wait) => {
+        if (!fromWindow(e) || typeof hostId !== "string") return null;
         if (sessions.list().length >= MAX_SESSIONS) return null;
         const profile = vault.profile(hostId);
         if (!profile) return null;
-        const session = sessions.createSsh({ profile, pool });
+        const session = sessions.createSsh({ profile, pool, t: tr, wait: wait === true });
         signale.success(`SSH session to ${profile.label} (${session.id.slice(0, 8)})`);
-        session.provider.once("ready", () => {
+        let first = true;
+        session.provider.on("ready", () => {
+            if (telemetryFocus === session.id) startTelemetry(session);
+            if (!first) {
+                // A new connection: the tunnels the lost one carried are opened again
+                tunnels.takeLost(hostId).forEach(id => startTunnel(hostId, id).catch(err => signale.warn(`Tunnel of ${profile.label}: ${err.message}`)));
+                return;
+            }
+            first = false;
             transfers.cleanLeftovers(hostId, session.provider.client).catch(err => signale.warn(`Upload leftovers on ${profile.label}: ${err.message}`));
             // Saved tunnels marked to start with the connection (only those listening on 127.0.0.1)
             const host = vault.get(hostId);
@@ -556,7 +588,7 @@ app.on('ready', async () => {
         return session;
     };
     const sftpHandler = (name, fn) => ipc.handle(name, async (e, sessionId, ...args) => {
-        if (!isAppWindow(e.sender)) throw new Error("Not allowed");
+        if (!fromWindow(e)) throw new Error("Not allowed");
         const session = sshClientOf(sessionId);
         return fn(new SftpService(session.provider.client), ...args.map(a => {
             if (typeof a !== "string" && typeof a !== "number") throw new Error("Bad argument");
@@ -573,6 +605,10 @@ app.on('ready', async () => {
     sftpHandler("sftp:remove", (s, target) => s.remove(target));
     sftpHandler("sftp:chmod", (s, file, mode) => s.chmod(file, Number(mode) & 0o7777));
 
+    // Shell integration on the server of an SSH session
+    const remoteIntegration = require("./main/sessions/remote-integration.js");
+    for (const action of ["plan", "install", "remove"]) sftpHandler(`shell-integration:${action}`, s => remoteIntegration[action](s));
+
     // A free name in the downloads folder: "name", then "name (1)", ...
     const freeDownloadPath = name => {
         const dir = electron.app.getPath("downloads");
@@ -582,7 +618,7 @@ app.on('ready', async () => {
         return candidate;
     };
     ipc.handle("transfer:download", (e, sessionId, remotePaths) => {
-        if (!isAppWindow(e.sender) || !Array.isArray(remotePaths)) return [];
+        if (!fromWindow(e) || !Array.isArray(remotePaths)) return [];
         const session = sshClientOf(sessionId);
         return remotePaths.filter(p => typeof p === "string").map(remote => transfers.add({
             direction: "download", client: session.provider.client, hostId: session.meta.hostId,
@@ -590,16 +626,16 @@ app.on('ready', async () => {
         }));
     });
     ipc.handle("transfer:upload", (e, sessionId, localPaths, remoteDir) => {
-        if (!isAppWindow(e.sender) || !Array.isArray(localPaths) || typeof remoteDir !== "string") return [];
+        if (!fromWindow(e) || !Array.isArray(localPaths) || typeof remoteDir !== "string") return [];
         const session = sshClientOf(sessionId);
         return localPaths.filter(p => typeof p === "string" && fs.existsSync(p) && fs.statSync(p).isFile()).map(local => transfers.add({
             direction: "upload", client: session.provider.client, hostId: session.meta.hostId,
             local, remote: path.posix.join(remoteDir, path.basename(local))
         }));
     });
-    ipc.handle("transfer:cancel", (e, id) => isAppWindow(e.sender) && typeof id === "string" ? transfers.cancel(id) : false);
-    ipc.handle("transfer:clear", e => { if (isAppWindow(e.sender)) transfers.clear(); return true; });
-    ipc.handle("transfer:list", e => isAppWindow(e.sender) ? transfers.list() : []);
+    ipc.handle("transfer:cancel", (e, id) => fromWindow(e) && typeof id === "string" ? transfers.cancel(id) : false);
+    ipc.handle("transfer:clear", e => { if (fromWindow(e)) transfers.clear(); return true; });
+    ipc.handle("transfer:list", e => fromWindow(e) ? transfers.list() : []);
 
     // ---- Port forwarding ----
     const { TunnelManager } = require("./main/tunnels/tunnel-manager.js");
@@ -620,10 +656,10 @@ app.on('ready', async () => {
         }
         await tunnels.start(hostId, spec, conn);
     };
-    ipc.handle("tunnels:list", e => isAppWindow(e.sender) ? tunnels.list() : []);
+    ipc.handle("tunnels:list", e => fromWindow(e) ? tunnels.list() : []);
     // allowExternal: the user confirmed a listener on an address other than 127.0.0.1
     ipc.handle("tunnels:start", async (e, hostId, tunnelId, allowExternal) => {
-        if (!isAppWindow(e.sender) || typeof hostId !== "string" || typeof tunnelId !== "string") return false;
+        if (!fromWindow(e) || typeof hostId !== "string" || typeof tunnelId !== "string") return false;
         const host = vault.get(hostId);
         const spec = host && host.tunnels.find(t => t.id === tunnelId);
         if (spec && !isLoopback(spec.bindHost) && allowExternal !== true) throw new Error("This tunnel listens on a network address and needs confirmation");
@@ -631,7 +667,7 @@ app.on('ready', async () => {
         return true;
     });
     ipc.handle("tunnels:stop", (e, tunnelId) => {
-        if (!isAppWindow(e.sender) || typeof tunnelId !== "string") return false;
+        if (!fromWindow(e) || typeof tunnelId !== "string") return false;
         tunnels.stop(tunnelId);
         return true;
     });
@@ -644,9 +680,9 @@ app.on('ready', async () => {
         fs.writeFileSync(tmp, JSON.stringify(list, null, 2));
         fs.renameSync(tmp, snippetsFile);
     };
-    ipc.handle("snippets:list", e => isAppWindow(e.sender) ? readSnippets() : []);
+    ipc.handle("snippets:list", e => fromWindow(e) ? readSnippets() : []);
     ipc.handle("snippets:save", (e, snippet) => {
-        if (!isAppWindow(e.sender) || !snippet || typeof snippet.command !== "string" || !snippet.command.trim()) return null;
+        if (!fromWindow(e) || !snippet || typeof snippet.command !== "string" || !snippet.command.trim()) return null;
         const clean = {
             id: typeof snippet.id === "string" && /^[\w-]{1,64}$/.test(snippet.id) ? snippet.id : `snip-${require("crypto").randomUUID()}`,
             name: String(snippet.name || snippet.command).slice(0, 80),
@@ -660,58 +696,55 @@ app.on('ready', async () => {
         return clean;
     });
     ipc.handle("snippets:remove", (e, id) => {
-        if (!isAppWindow(e.sender) || typeof id !== "string") return false;
+        if (!fromWindow(e) || typeof id !== "string") return false;
         writeSnippets(readSnippets().filter(x => x.id !== id));
         return true;
     });
 
     // Remote telemetry of the focused SSH pane (one collector at a time)
     let collector = null;
+    let telemetryFocus = null;      // session id the window shows
+    const startTelemetry = session => {
+        if (collector) { collector.stop(); collector = null; }
+        const send = data => { if (win && !win.isDestroyed()) win.webContents.send("telemetry", session.id, data); };
+        const host = vault.get(session.meta.hostId);
+        if (host && host.telemetry === false) { send({ unavailable: "disabled" }); return false; }
+        if (!session.provider.client) return false;   // starts when the connection is ready
+        const c = new RemoteCollector(session.provider.client);
+        collector = c;
+        c.on("snapshot", snap => { if (collector === c) send(snap); });
+        c.on("unsupported", system => send({ unavailable: system }));
+        c.on("error", err => { if (collector === c) send({ unavailable: err.message }); });
+        c.start();
+        return true;
+    };
     ipc.handle("telemetry:focus", (e, sessionId) => {
-        if (!isAppWindow(e.sender)) return false;
+        if (!fromWindow(e)) return false;
         if (collector) { collector.stop(); collector = null; }
         const session = typeof sessionId === "string" ? sessions.get(sessionId) : null;
-        if (!session || session.kind !== "ssh") return false;
-        const host = vault.get(session.meta.hostId);
-        if (host && host.telemetry === false) {
-            e.sender.send("telemetry", sessionId, { unavailable: "disabled" });
-            return false;
-        }
-        const start = () => {
-            if (!session.provider.client) return false;
-            const c = new RemoteCollector(session.provider.client);
-            collector = c;
-            c.on("snapshot", snap => { if (collector === c && !e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, snap); });
-            c.on("unsupported", system => { if (!e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, { unavailable: system }); });
-            c.on("error", err => { if (!e.sender.isDestroyed()) e.sender.send("telemetry", sessionId, { unavailable: err.message }); });
-            c.start();
-            return true;
-        };
-        if (start()) return true;
-        // Still connecting: start when the shell is ready
-        session.provider.once("ready", () => { if (!collector) start(); });
-        return true;
+        telemetryFocus = session && session.kind === "ssh" ? session.id : null;
+        return telemetryFocus ? startTelemetry(session) : false;
     });
 
     // Tabs and panes of the window: kept in memory across UI reloads, and in
     // workspace.json for the next start
-    ipc.handle("workspace:get", e => isAppWindow(e.sender) ? workspaceStore.get() : null);
-    ipc.handle("workspace:save", (e, layout) => isAppWindow(e.sender) ? workspaceStore.set(layout) : false);
+    ipc.handle("workspace:get", e => fromWindow(e) ? workspaceStore.get() : null);
+    ipc.handle("workspace:save", (e, layout) => fromWindow(e) ? workspaceStore.set(layout) : false);
 
     // Backend support for theme and keyboard hotswitch
     let themeOverride = null;
     let kbOverride = null;
-    ipc.on("getThemeOverride", (e, arg) => {
-        e.sender.send("getThemeOverride", themeOverride);
+    ipc.on("getThemeOverride", e => {
+        if (fromWindow(e)) e.sender.send("getThemeOverride", themeOverride);
     });
-    ipc.on("getKbOverride", (e, arg) => {
-        e.sender.send("getKbOverride", kbOverride);
+    ipc.on("getKbOverride", e => {
+        if (fromWindow(e)) e.sender.send("getKbOverride", kbOverride);
     });
     ipc.on("setThemeOverride", (e, arg) => {
-        themeOverride = arg;
+        if (fromWindow(e)) themeOverride = arg;
     });
     ipc.on("setKbOverride", (e, arg) => {
-        kbOverride = arg;
+        if (fromWindow(e)) kbOverride = arg;
     });
 });
 

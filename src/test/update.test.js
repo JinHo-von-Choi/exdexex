@@ -1,6 +1,8 @@
 const test = require("node:test");
 const assert = require("node:assert");
-const { compareVersions, pickAsset } = require("../update.js");
+const crypto = require("crypto");
+const { compareVersions, pickAsset, signedAssets } = require("../update.js");
+const { sign, open } = require("../shared/signed-list.js");
 
 test("versions compare by number, and a pre-release comes before its release", () => {
     assert.strictEqual(compareVersions("0.1.10", "0.1.9"), 1);
@@ -42,4 +44,21 @@ test("downloads are refused without a published digest or from other hosts", asy
     assert.ok(!isAllowedUrl("https://github.com/someone-else/exdexex/releases/download/v1.0.0/a.deb"));
     assert.ok(!isAllowedUrl("http://release-assets.githubusercontent.com/x"));
     assert.ok(!isAllowedUrl("https://release-assets.githubusercontent.com.evil.example/x"));
+});
+
+test("files of a release count only with a signature for exactly that release", () => {
+    const pair = () => crypto.generateKeyPairSync("ed25519");
+    const a = pair(), other = pair();
+    const pub = k => [k.publicKey.export({ format: "der", type: "spki" }).toString("base64")];
+    const pem = k => k.privateKey.export({ format: "pem", type: "pkcs8" });
+    const file = { name: "a.deb", size: 3, sha256: "0".repeat(64) };
+    const list = Buffer.from(JSON.stringify({ version: "1.2.0", tag: "v1.2.0", files: [file, { ...file, name: "not-uploaded.deb" }] }));
+    const latest = { version: "1.2.0", tag: "v1.2.0", assets: [{ name: "a.deb", url: "u" }, { name: "extra.exe", url: "x" }] };
+
+    assert.deepStrictEqual(signedAssets(latest, list, sign("release", list, pem(a)), pub(a)), [{ ...file, url: "u" }]);
+    assert.throws(() => signedAssets(latest, list, sign("release", list, pem(other)), pub(a)), /signature/);
+    assert.throws(() => signedAssets(latest, Buffer.from(list.toString().replace("a.deb", "b.deb")), sign("release", list, pem(a)), pub(a)), /signature/);
+    assert.throws(() => signedAssets(latest, list, sign("catalog", list, pem(a)), pub(a)), /signature/, "a signature for another purpose");
+    assert.throws(() => signedAssets({ ...latest, version: "1.3.0", tag: "v1.3.0" }, list, sign("release", list, pem(a)), pub(a)), /another release/, "an old list replayed as a newer release");
+    assert.throws(() => open("release", list, "", pub(a)), /signature/);
 });

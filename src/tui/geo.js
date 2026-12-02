@@ -86,9 +86,7 @@ function clientIp(env) {
 async function updateDatabase() {
     const isRoot = process.getuid && process.getuid() === 0;
     const dir = isRoot ? SYSTEM_DB_DIR : path.join(configDir(), "geoIPcache");
-    fs.mkdirSync(dir, { recursive: true });
-    const geolite2 = require("geolite2-redist");
-    await geolite2.downloadDbs({ path: dir, dbList: ["GeoLite2-City"] });
+    await require("../shared/geoip.js").updateDatabase(dir);
     return dbPath();
 }
 

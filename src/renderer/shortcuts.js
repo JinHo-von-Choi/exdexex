@@ -139,6 +139,15 @@ window.useAppShortcut = action => {
         case "SNIPPETS":
             window.toolsUi.openSnippets();
             return true;
+        case "BLOCK_PREVIOUS":
+            window.term[window.currentTerm].blocks.move(-1);
+            return true;
+        case "BLOCK_NEXT":
+            window.term[window.currentTerm].blocks.move(1);
+            return true;
+        case "BLOCK_FAILED":
+            window.term[window.currentTerm].blocks.moveToFailed();
+            return true;
         case "KEYBOARD_PEEK":
             document.body.classList.toggle("kb-peek");
             return true;

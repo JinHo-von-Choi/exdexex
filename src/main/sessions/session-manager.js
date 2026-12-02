@@ -6,6 +6,7 @@
 //   { type: "data", data }            shell output (Uint8Array)
 //   { type: "cwd", cwd, fallback }    working directory changed (fallback: tracking unavailable)
 //   { type: "process", name }         foreground program changed
+//   { type: "connection", state, generation }   SSH connection (see ssh-provider.js)
 //   { type: "exit", code, signal }    the shell ended
 // renderer -> main:
 //   { type: "input", data }           keystrokes or pasted text (string)
@@ -40,11 +41,21 @@ class SessionManager {
         return this._create("local", {}, size => new LocalPty({ shell: opts.shell, args: opts.args, cwd: opts.cwd, env: opts.env, cols: size.cols, rows: size.rows }));
     }
 
-    // opts: { profile, pool } (see ssh-provider.js)
+    // opts: { profile, pool, t, wait } (see ssh-provider.js)
     createSsh(opts) {
         const { SshShell } = require("./ssh-provider.js");
         return this._create("ssh", { hostId: opts.profile.id, label: opts.profile.label || opts.profile.hostname, hostname: opts.profile.hostname },
-            size => new SshShell({ profile: opts.profile, pool: opts.pool, cols: size.cols, rows: size.rows }));
+            size => new SshShell({ profile: opts.profile, pool: opts.pool, t: opts.t, wait: opts.wait, multiplexer: this._multiplexer(opts.profile), cols: size.cols, rows: size.rows }));
+    }
+
+    // tmux or zellij session for a new pane of a host: the configured name, and with several
+    // panes of the host open, "name-2", "name-3"... so each pane has its own
+    _multiplexer(profile) {
+        if (!profile.multiplexer) return null;
+        const taken = new Set([...this.sessions.values()].filter(s => s.meta.hostId === profile.id && s.provider.multiplexer).map(s => s.provider.multiplexer.name));
+        let name = profile.multiplexerSession;
+        for (let i = 2; taken.has(name); i++) name = `${profile.multiplexerSession}-${i}`;
+        return { kind: profile.multiplexer, name };
     }
 
     _create(kind, meta, makeProvider) {
@@ -57,7 +68,7 @@ class SessionManager {
         const provider = makeProvider({ cols, rows });
         const session = {
             id, kind, meta, provider, screen, serializer, port: null,
-            cwd: null, fallbackCwd: null, processName: null,
+            cwd: null, fallbackCwd: null, processName: null, connection: null, generation: 0,
             unacked: 0, screenPending: 0, paused: false, outBuf: [], outTimer: null
         };
         this.sessions.set(id, session);
@@ -85,6 +96,8 @@ class SessionManager {
             if (!m) return true;
             let cwd;
             try { cwd = decodeURIComponent(m[1]); } catch (e) { return true; }
+            // A path with control characters could hide or forge text where it is shown
+            if (/[\x00-\x1f\x7f-\x9f]/.test(cwd)) return true;
             session.osc7 = true;
             if (cwd !== session.cwd) {
                 session.cwd = cwd;
@@ -102,8 +115,17 @@ class SessionManager {
             this._send(session, { type: "cwd", cwd, fallback: true });
         });
         provider.on("process", name => {
-            session.processName = name;
-            this._send(session, { type: "process", name });
+            session.processName = String(name).replace(/[\x00-\x1f\x7f-\x9f]/g, "");
+            this._send(session, { type: "process", name: session.processName });
+        });
+        // SSH: state of the connection; generation grows with every new connection
+        provider.on("connection", state => {
+            if (state === "connected") session.generation++;
+            // A full-screen program of the lost connection leaves the alternate screen. Only
+            // then: the sequence also moves the cursor to where it was saved.
+            if (state === "lost" && session.connection === "connected" && screen.buffer.active.type === "alternate") provider.emit("data", "\x1b[?1049l");
+            session.connection = state;
+            this._send(session, { type: "connection", state, generation: session.generation });
         });
         provider.on("exit", (code, signal) => {
             this._send(session, { type: "exit", code, signal });
@@ -148,6 +170,7 @@ class SessionManager {
             port1.postMessage({ type: "snapshot", data: session.serializer.serialize({ scrollback: SCROLLBACK }) });
             if (session.fallbackCwd) port1.postMessage({ type: "cwd", cwd: session.fallbackCwd, fallback: true });
             else if (session.cwd) port1.postMessage({ type: "cwd", cwd: session.cwd });
+            if (session.connection) port1.postMessage({ type: "connection", state: session.connection, generation: session.generation });
             if (session.processName !== null) port1.postMessage({ type: "process", name: session.processName });
         });
         return true;
@@ -157,7 +180,7 @@ class SessionManager {
         if (!msg || typeof msg !== "object") return;
         switch (msg.type) {
             case "input":
-                if (typeof msg.data === "string") session.provider.write(msg.data);
+                if (typeof msg.data === "string" && msg.data) session.provider.write(msg.data);
                 break;
             case "ack": {
                 const bytes = Number(msg.bytes);
