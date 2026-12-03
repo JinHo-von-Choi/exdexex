@@ -363,6 +363,7 @@ app.on('ready', async () => {
     rendererHost = require("./main/renderer-host.js").setup({ getWindow: () => win, getSettings, extensions, signale });
     require("./main/updater-service.js").setup({ getWindow: () => win, signale });
 
+    if (settings.screenReaderMode === true) app.setAccessibilitySupportEnabled(true);
     createWindow(settings);
 
     let attachedOnce = false;

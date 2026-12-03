@@ -77,7 +77,31 @@ window.announce = text => {
         region.setAttribute("aria-live", "polite");
         document.body.append(region);
     }
-    region.textContent = text;
+    // Emptied first, so the same text is read out again
+    region.textContent = "";
+    if (text) setTimeout(() => { region.textContent = text; }, 50);
+};
+
+// For screen readers the parts of the interface are applications: keys go to them instead of
+// moving a reading cursor. (The role has no effect on the page itself.) Decoration is left out.
+window.applyScreenReaderMode = () => {
+    if (window.settings.screenReaderMode !== true) return;
+    for (const [selector, label] of [["#main_shell", "terminal.title"], ["#filesystem", "fs.title"], ["#mod_column_left", "panel.system"], ["#mod_column_right", "panel.network"]]) {
+        const el = document.querySelector(selector);
+        if (!el) continue;
+        el.setAttribute("role", "application");
+        if (_t.has(label)) el.setAttribute("aria-label", _t(label));
+    }
+    window.announce("");
+    // The focus moved into the terminal while the interface was still being built, which
+    // screen readers do not notice. It is moved out and in again, with a pause in between:
+    // at once it would count as no change.
+    setTimeout(() => {
+        if (document.querySelector(".modal_popup")) return;
+        document.activeElement.blur();
+        setTimeout(toTerminal, 400);
+    }, 1500);
+    document.querySelectorAll("#keyboard, #mod_clock, #mod_globe, h3.title").forEach(el => el.setAttribute("aria-hidden", "true"));
 };
 
 // Fewer moving parts, when the system or the settings ask for it

@@ -212,7 +212,10 @@ class Terminal {
                 return true;
             });
             // Prevent soft-keyboard on touch devices #733
-            document.querySelectorAll('.xterm-helper-textarea').forEach(textarea => textarea.setAttribute('readonly', 'readonly'))
+            // Screen readers do not send keys to a field that is read-only.
+            if (window.settings.screenReaderMode !== true) {
+                document.querySelectorAll('.xterm-helper-textarea').forEach(textarea => textarea.setAttribute('readonly', 'readonly'));
+            }
             if (!document.activeElement || !document.activeElement.closest(".modal_popup")) this.term.focus();
 
             this.resendCWD = () => {

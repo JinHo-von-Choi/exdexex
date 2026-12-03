@@ -622,6 +622,7 @@ async function initUI() {
     window.updateCheck = new UpdateChecker();
     const { Widgets } = require("./renderer/widgets.js");
     window.widgets = new Widgets();
+    window.applyScreenReaderMode();
     ExtensionsUi.resumeTrial();
 }
 
