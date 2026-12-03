@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.1
+
+### Fixed
+
+- Screen reader mode: keys typed in the terminal reach the shell, and the focus is announced at the start. The on-screen keyboard, clock and globe are no longer read out.
+- Failed commands are announced each time.
+- PowerShell records commands when a screen reader is running.
+
 ## 0.10.0
 
 ### New
