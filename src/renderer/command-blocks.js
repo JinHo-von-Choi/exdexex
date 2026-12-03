@@ -90,7 +90,9 @@ class CommandBlocks {
                 if (!block || block.duration !== null) return;
                 const code = parseInt(args[0], 10);
                 block.exit = Number.isInteger(code) ? code : null;
-                block.duration = performance.now() - block.startedAt;
+                // The shell's own measure, when it gives one
+                const ms = /^ms=(\d{1,12})$/.exec(args[1] || "");
+                block.duration = ms ? Number(ms[1]) : performance.now() - block.startedAt;
                 block.end = this.term.registerMarker(0);
                 block.endX = buffer.cursorX;
                 this._decorate(block);
