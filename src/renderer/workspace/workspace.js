@@ -369,7 +369,8 @@ class Workspace {
         this._updateClasses();
         this._updateTabTitle(tab);
         if (term) {
-            term.term.focus();
+            // Not while a window asks something: what is typed there is not for the shell
+            if (!document.activeElement || !document.activeElement.closest(".modal_popup")) term.term.focus();
             term.resendCWD();
         }
         if (window.fsDisp) window.fsDisp.followTab();

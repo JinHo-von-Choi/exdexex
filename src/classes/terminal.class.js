@@ -213,7 +213,7 @@ class Terminal {
             });
             // Prevent soft-keyboard on touch devices #733
             document.querySelectorAll('.xterm-helper-textarea').forEach(textarea => textarea.setAttribute('readonly', 'readonly'))
-            this.term.focus();
+            if (!document.activeElement || !document.activeElement.closest(".modal_popup")) this.term.focus();
 
             this.resendCWD = () => {
                 this.oncwdchange(this.cwd || null);

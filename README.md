@@ -87,7 +87,7 @@ If something goes wrong, check whether it still happens with default settings: m
 
 **Files.** While an SSH pane has the focus, the file panel shows the server's files over SFTP. Click a text file to edit it. Right click a file to download, rename, change permissions or delete it. Drop files on the panel to upload them. The panel follows the shell's directory when the server has the shell integration.
 
-**Shell integration.** Local bash (4.4 or later), zsh, fish and PowerShell report their commands to the terminal by themselves. Your startup files are read as usual. Turn it off with `"shellIntegration": false`. For a server, connect to it, then press **Shell integration** in the host list. It shows the files it changes and can be removed the same way. Commands inside `tmux` or `zellij` are not shown as blocks.
+**Shell integration.** Local bash (4.4 or later; the bash of macOS is older), zsh, fish and PowerShell report their commands to the terminal by themselves. Your startup files are read as usual. Turn it off with `"shellIntegration": false`. For a server, connect to it, then press **Shell integration** in the host list. It shows the files it changes and can be removed the same way. Commands inside `tmux` or `zellij` are not shown as blocks.
 
 **Reconnecting.** When a connection is lost, the pane stays and connects again by itself. If signing in needs your input, press Enter. Tunnels and the file panel come back too. With **Attach to session** in a host's settings, programs on the server keep running meanwhile. `"reconnectOnStart": false` keeps SSH panes of the last run unconnected until you press Enter.
 

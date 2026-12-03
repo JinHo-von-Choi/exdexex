@@ -38,10 +38,16 @@ const WIDGETS = zip(new Map([
     ["widgets/loop.js", "setTimeout(() => { for (;;) {} }, 4000);"]
 ]));
 
-test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP", timeout: 240000 }, async t => {
+test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP", timeout: 600000 }, async t => {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), "exdexex-platform-"));
     const env = Object.assign({}, process.env, { APPDATA: work, XDG_CONFIG_HOME: work, LANG: "en_US.UTF-8", LC_ALL: "en_US.UTF-8" });
-    const app = await electron.launch({ executablePath: APP, args: ["--nointro"].concat((process.env.EXDEXEX_APP_ARGS || "").split(" ").filter(Boolean)), env, timeout: 90000 });
+    // The bash of macOS is too old for the shell integration; zsh is the usual shell there
+    if (process.platform === "darwin") {
+        const settings = path.join(os.homedir(), "Library", "Application Support", "exDEXex");
+        fs.mkdirSync(settings, { recursive: true });
+        fs.writeFileSync(path.join(settings, "settings.json"), JSON.stringify({ shell: "zsh", shellArgs: "", cwd: os.homedir(), keyboard: "en-US", theme: "tron", language: "en", termFontSize: 15, audio: false, pingAddr: "1.1.1.1", clockHours: 24, forceFullscreen: true, excludeThreadsFromToplist: true }));
+    }
+    const app = await electron.launch({ executablePath: APP, args: ["--nointro"].concat((process.env.EXDEXEX_APP_ARGS || "").split(" ").filter(Boolean)), env, timeout: 200000 });
     t.after(() => app.close().catch(() => {}));
     const page = await app.firstWindow();
     const errors = [];

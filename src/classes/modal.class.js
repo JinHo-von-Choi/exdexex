@@ -71,7 +71,11 @@ class Modal {
                 this.onclose();
             }
             if (hadFocus && (modalElement.contains(document.activeElement) || document.activeElement === document.body)
-                && focusedBefore && focusedBefore.isConnected) focusedBefore.focus();
+                && focusedBefore && focusedBefore.isConnected) {
+                // Another pane may have the focus of the workspace by now
+                const term = focusedBefore.closest(".pane") && window.term && window.term[window.currentTerm];
+                if (term) term.term.focus(); else focusedBefore.focus();
+            }
         };
 
         this.focus = () => {

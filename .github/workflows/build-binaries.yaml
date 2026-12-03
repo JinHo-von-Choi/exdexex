@@ -158,15 +158,15 @@ jobs:
       run: |
         npm --prefix src ci --ignore-scripts --no-audit --no-fund
         npm --prefix src test
-    # A copy of the built app, with the test driver allowed
+    # The same app for the processor of this machine: the Intel build runs translated and is
+    # far too slow here. The test driver is allowed in this copy only.
     - name: Platform test
       run: |
-        cp -R dist/mac/exDEXex.app test.app
-        node_modules/.bin/electron-fuses write --app test.app EnableNodeCliInspectArguments=on
-        codesign --force --deep --sign - test.app
+        npm run prebuild-darwin
+        ./node_modules/.bin/electron-builder build -m dir --arm64 -c.electronFuses.resetAdHocDarwinSignature=true -c.electronFuses.enableNodeCliInspectArguments=true --publish never
         node --test tests/platform/app.test.js
       env:
-        EXDEXEX_APP: ${{ github.workspace }}/test.app/Contents/MacOS/exDEXex
+        EXDEXEX_APP: ${{ github.workspace }}/dist/mac-arm64/exDEXex.app/Contents/MacOS/exDEXex
         EXDEXEX_SHOTS: ${{ github.workspace }}
     - uses: actions/upload-artifact@v4
       if: failure()
