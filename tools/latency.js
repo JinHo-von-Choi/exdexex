@@ -48,6 +48,8 @@ const [executable, ...appArgs] = process.argv.slice(2);
             });
             for (let i = 0; i < KEYS; i++) {
                 await page.keyboard.press("x");
+                // One key at a time: the next one waits until this one was drawn
+                await page.waitForFunction(n => window.__latency.length >= n, i + 1, { timeout: 5000 }).catch(() => {});
                 await page.waitForTimeout(40 + (i % 7) * 3);
             }
             const values = await page.evaluate(() => {

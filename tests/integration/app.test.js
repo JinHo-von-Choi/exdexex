@@ -255,7 +255,7 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
     await t.test("a lost connection comes back in the same pane, with its tmux session, files and tunnels", async () => {
         await page.evaluate(async () => {
             const b = (await window.exdex.hosts.list()).find(h => h.label === "it-bastion");
-            await window.exdex.hosts.save({ ...b, multiplexer: "tmux" });
+            await window.exdex.hosts.save({ ...b, multiplexer: "tmux", tags: ["production"] });
         });
         const before = await tabs();
         await openHost("it-bastion");
@@ -268,8 +268,9 @@ test("exDEXex: SSH, jump host, SFTP transfers and tunnels", { skip: !APP || !WOR
         const started = await docker("exdexex-it-bastion", "pgrep -f 'sleep 98765'");
 
         await page.evaluate(() => window.workspace.split("row"));
-        await page.evaluate(() => window.workspace.toggleBroadcast());
-        assert.ok(await page.evaluate(() => window.workspace.broadcast));
+        await page.evaluate(() => { window.workspace.toggleBroadcast(); });
+        await modal(T["terminal.broadcastConfirmTitle"]).locator(".modal_buttons button", { hasText: T["terminal.broadcastConfirmButton"] }).click();
+        await page.waitForFunction(() => window.workspace.broadcast);
         await page.evaluate(p => window.workspace.focusPane(p), pane);
         await docker("exdexex-it-bastion", "pkill -u tester sshd; true").catch(() => {});
         await page.waitForFunction(p => window.term[p] && window.term[p].connection === "lost", pane, { timeout: 20000 });

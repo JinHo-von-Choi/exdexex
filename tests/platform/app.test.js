@@ -8,10 +8,13 @@
 const test = require("node:test");
 const assert = require("node:assert");
 const fs = require("fs");
+const http = require("http");
 const os = require("os");
 const path = require("path");
 const { _electron: electron } = require("playwright-core");
 const { zip } = require("../../src/shared/zip.js");
+const fakeServer = require("./fake-server.js");
+const T = require("../../src/i18n/en.json");
 
 const APP = process.env.EXDEXEX_APP;
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -30,6 +33,8 @@ const WIDGETS = zip(new Map([
             await t("fetch", () => fetch("https://example.com"));
             await t("parent", () => parent.document.title);
             await t("storage", () => localStorage.length);
+            await t("popup", () => { if (!window.open("https://example.com")) throw 0; });
+            await t("top", () => { top.location = "https://example.com"; });
             r.node = typeof require + typeof exdexBridge + typeof RTCPeerConnection + typeof WebTransport;
             window.result = r;
         })();
@@ -67,6 +72,11 @@ test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP"
 
     await t.test("system information arrives", async () => {
         await until("memory values", () => page.evaluate(() => window.si.mem().then(m => m.total > 0)));
+        // What the panels show, not only what arrives
+        await until("the system panels", () => page.evaluate(() => {
+            const text = id => (document.getElementById(id) || { innerText: "" }).innerText;
+            return /\d/.test(text("mod_ramwatcher")) && /\d+%/.test(text("mod_cpuinfo")) && document.querySelectorAll("#mod_toplist_table tr").length >= 3 && /\d/.test(text("mod_sysinfo"));
+        }), 60000);
         await until("CPU load", () => page.evaluate(() => window.si.currentLoad().then(c => c.cpus.length > 0)));
     });
 
@@ -82,24 +92,84 @@ test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP"
         assert.deepStrictEqual(list.slice(-2).map(b => b.exit), [0, 1]);
     });
 
-    await t.test("widgets run apart from the interface", async () => {
-        const file = path.join(work, "platform.exdexext");
-        fs.writeFileSync(file, WIDGETS);
+    // Installs a package file the way the window does
+    const install = async (name, data) => {
+        const file = path.join(work, name);
+        fs.writeFileSync(file, data);
         await page.evaluate(() => {
-            const dir = window.exdexBridge.hostSync("info").userData;
-            const sep = window.exdexBridge.hostSync("info").sep;
-            window.exdexBridge.hostSync("writeFile", `${dir}${sep}settings.json`, JSON.stringify({ ...window.settings, developerExtensions: true }));
+            const { userData, sep } = window.exdexBridge.hostSync("info");
+            window.exdexBridge.hostSync("writeFile", `${userData}${sep}settings.json`, JSON.stringify({ ...window.settings, developerExtensions: true }));
         });
         await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }); }, file);
         await page.evaluate(async () => {
             const info = await window.exdex.extensions.openFile();
             await window.exdex.extensions.install(info.sha256);
+        });
+    };
+
+    await t.test("a widget shows the server of the focused SSH pane", async () => {
+        const server = await fakeServer.start();
+        t.after(() => server.close());
+        const folder = path.join(__dirname, "../../examples/widgets/server-load");
+        const files = new Map();
+        for (const f of ["exdexex-extension.json", "widgets/load.html", "widgets/load.css", "widgets/load.js"]) files.set(f, fs.readFileSync(path.join(folder, f)));
+        await install("load.exdexext", zip(files));
+        await page.evaluate(() => window.widgets.place("exdexex.server-load/load", "mod_globe"));
+        const frame = await until("the widget", async () => page.frames().find(f => f.url().endsWith("load.html")));
+        const shown = () => frame.evaluate(() => ({ host: document.getElementById("host").textContent, memory: document.getElementById("mem").textContent }));
+        await until("values of this computer", async () => /^\d+%$/.test((await shown()).memory));
+        const localPane = await page.evaluate(() => window.currentTerm);
+
+        const id = await page.evaluate(port => window.exdex.hosts.save({ label: "faked", hostname: "127.0.0.1", port, username: "u", useAgent: false, identityFiles: ["/nothing"] }).then(h => h.id), server.port);
+        await page.evaluate(h => window.workspace.openSsh(h), id);
+        const box = title => page.locator(".modal_popup", { has: page.locator("h1", { hasText: title }) }).last();
+        await box(T["ssh.hostkeyTitle"]).locator(".modal_buttons button", { hasText: T["ssh.hostkeyAccept"] }).click({ timeout: 30000 });
+        await box(T["ssh.passwordTitle"]).locator("input[type=password]").first().fill(server.password, { timeout: 30000 });
+        await box(T["ssh.passwordTitle"]).locator(".modal_buttons button", { hasText: T["ssh.ok"] }).click();
+        await until("the values of the server", async () => { const s = await shown(); return s.host === "faked" && s.memory === "90%"; }, 40000);
+        // Back to this computer
+        await page.evaluate(p => window.workspace.focusTab(window.workspace.tabs.findIndex(x => window.workspace._panesOf(x.root).some(n => n.pane === p))), localPane);
+        await until("values of this computer again", async () => (await shown()).host === "", 20000);
+
+        // In and out of the widget with the keyboard
+        await page.evaluate(() => window.widgets.running.get("exdexex.server-load/load").frame.focus());
+        assert.strictEqual(await page.evaluate(() => document.activeElement.tagName), "IFRAME");
+        await page.evaluate(() => window.useAppShortcut("FOCUS_NEXT_AREA"));
+        assert.ok(await page.evaluate(() => Boolean(document.activeElement.closest(".xterm"))));
+        await page.evaluate(() => window.useAppShortcut("FOCUS_PREVIOUS_AREA"));
+        assert.strictEqual(await page.evaluate(() => document.activeElement.tagName), "IFRAME");
+        await page.evaluate(() => window.widgets.place("exdexex.server-load/load", ""));
+    });
+
+    await t.test("widgets run apart from the interface", async () => {
+        await install("platform.exdexext", WIDGETS);
+        await page.evaluate(async () => {
             await window.widgets.place("test.platform/probe", "mod_globe");
-            await window.widgets.place("test.platform/loop", "mod_conninfo");
         });
         const frame = await until("the probe widget", async () => page.frames().find(f => f.url().endsWith("probe.html")));
         const result = await until("the probe's result", () => frame.evaluate(() => window.result && window.cpu !== undefined ? window.result : null));
-        assert.deepStrictEqual(result, { fetch: "blocked", parent: "blocked", storage: "blocked", node: "undefinedundefinedundefinedundefined" });
+        assert.deepStrictEqual(result, { fetch: "blocked", parent: "blocked", storage: "blocked", popup: "blocked", top: "blocked", node: "undefinedundefinedundefinedundefined" });
+        // Leaving its own pages: nothing reaches another place, and no other page is shown
+        const reached = [];
+        const web = http.createServer((q, r) => { reached.push(q.url); r.end("outside"); }).listen(0, "127.0.0.1");
+        web.on("connection", () => reached.push("connection"));
+        t.after(() => web.close());
+        await new Promise(r => web.once("listening", r));
+        for (const url of [`http://127.0.0.1:${web.address().port}/?secret`, "https://example.com/?secret", "exdexext://other/widgets/x.html?secret", "data:text/html,outside"]) {
+            const probe = await until("the probe widget", async () => page.frames().find(f => f.url().endsWith("probe.html")));
+            await probe.evaluate(u => { setTimeout(() => { location.href = u; }, 0); }, url);
+            await delay(1500);
+            const other = page.frames().filter(f => f !== page.mainFrame()).map(f => f.url()).filter(u => /example\.com|127\.0\.0\.1|^data:|other/.test(u));
+            assert.deepStrictEqual(other, [], url);
+            assert.match(page.url(), /ui\.html$/);
+            await page.evaluate(async () => {
+                await window.widgets.place("test.platform/probe", "");
+                await window.widgets.place("test.platform/probe", "mod_globe");
+            });
+        }
+        assert.deepStrictEqual(reached, []);
+        await page.evaluate(() => window.widgets.place("test.platform/loop", "mod_conninfo"));
+        await until("both widgets", () => page.evaluate(() => window.exdex.widgets.stats().then(x => x.length === 2)));
         const stats = await page.evaluate(() => window.exdex.widgets.stats());
         assert.strictEqual(stats.length, 2);
         assert.ok(stats.every(s => s.isolated), JSON.stringify(stats));

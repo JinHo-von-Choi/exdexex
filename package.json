@@ -1,7 +1,7 @@
 {
   "name": "exdexex",
   "productName": "exDEXex",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "A science fiction desktop running everywhere. Awesome.",
   "keywords": [
     "desktop",
@@ -128,7 +128,8 @@
         "libatspi2.0-0",
         "libuuid1",
         "libsecret-1-0",
-        "libasound2 | libasound2t64"
+        "libgbm1",
+        "libasound2t64 | libasound2"
       ]
     },
     "asarUnpack": [

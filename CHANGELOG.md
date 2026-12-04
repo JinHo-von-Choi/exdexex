@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+### Fixed
+
+- The `.deb` package did not start on systems with only base packages: `libgbm1` was missing from its dependencies, and Ubuntu 24.04 could install the wrong sound library.
+
 ## 0.10.1
 
 ### Fixed
