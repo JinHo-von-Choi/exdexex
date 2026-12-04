@@ -60,13 +60,17 @@ function setup({ getWindow, manager, signale }) {
         const all = frames();
         return all.map(f => ({ host: f.host, memory: metrics.get(f.pid) || 0, isolated: f.isolated && all.filter(x => x.pid === f.pid).length === 1 }));
     });
-    // Ends the process of a widget that does not answer
+    // Ends the process of a widget that does not answer. The window takes the frame away when
+    // this returns; the process ends a moment later, if Chromium has not ended it by then.
     ipcMain.handle("widgets:kill", (e, host) => {
         if (!fromWindow(e)) return false;
         const f = frames().find(x => x.host === host);
         if (!f || !f.isolated) return false;
         signale.warn(`Widget ${host}: ending its process`);
-        try { process.kill(f.pid, "SIGKILL"); } catch (err) { /* already gone */ }
+        setTimeout(() => {
+            if (!app.getAppMetrics().some(m => m.pid === f.pid)) return;
+            try { process.kill(f.pid, "SIGKILL"); } catch (err) { /* already gone */ }
+        }, 300);
         return true;
     });
 

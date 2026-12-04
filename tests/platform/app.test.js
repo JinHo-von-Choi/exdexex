@@ -103,16 +103,25 @@ test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP"
         const stats = await page.evaluate(() => window.exdex.widgets.stats());
         assert.strictEqual(stats.length, 2);
         assert.ok(stats.every(s => s.isolated), JSON.stringify(stats));
+        await app.evaluate(({ BrowserWindow }) => {
+            global.windowCrashes = [];
+            BrowserWindow.getAllWindows()[0].webContents.on("render-process-gone", (e, d) => global.windowCrashes.push(d.reason));
+        });
+        // Playwright takes the end of a widget's process for a crash of the whole page, so from
+        // here on the window is asked through the main process
+        const inWindow = code => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(c), code);
         // The looping widget is stopped, and the interface answers all the time
         const slow = [];
         await until("the end of the looping widget", async () => {
             const start = Date.now();
-            const stopped = await page.evaluate(() => !document.querySelector("iframe[src*='loop.html']"));
+            const stopped = await inWindow("!document.querySelector(\"iframe[src*='loop.html']\")");
             slow.push(Date.now() - start);
             return stopped;
         }, 40000);
         assert.ok(Math.max(...slow) < 4000, `an answer took ${Math.max(...slow)} ms`);
-        await page.evaluate(() => window.exdex.extensions.remove("test.platform"));
+        await delay(1000);
+        assert.deepStrictEqual(await app.evaluate(() => global.windowCrashes), []);
+        await inWindow("window.exdex.extensions.remove('test.platform')");
     });
 
     await t.test("the window had no uncaught errors", () => assert.deepStrictEqual(errors, []));

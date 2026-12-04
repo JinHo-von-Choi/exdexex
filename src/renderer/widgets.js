@@ -109,13 +109,14 @@ class Widgets {
     }
 
     // Takes a widget's frame away and says why; it can be started again
-    _stop(run, reason) {
-        if (!run.frame) return;
-        window.exdex.widgets.kill(run.widget.host);
+    async _stop(run, reason) {
+        const frame = run.frame;
+        if (!frame) return;
+        run.frame = null;
         if (run.port) run.port.close();
         run.port = null;
-        run.frame.remove();
-        run.frame = null;
+        await window.exdex.widgets.kill(run.widget.host).catch(() => {});
+        frame.remove();
         const text = document.createElement("p");
         text.textContent = reason;
         const button = document.createElement("button");
