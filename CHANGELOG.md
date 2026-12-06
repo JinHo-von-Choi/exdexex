@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0
+
+### New
+
+- SFTP on servers without the `posix-rename` extension: when the connection drops while a file is saved or uploaded, the backup left on the server (`<name>.exdexex-bak`) is reported the next time the host is connected, with where the original and the new content are.
+
+### Fixed
+
+- Saving over SFTP on such servers failed when an earlier backup of the same file was still there. The new backup now takes the next free name.
+
 ## 0.10.2
 
 ### Fixed
