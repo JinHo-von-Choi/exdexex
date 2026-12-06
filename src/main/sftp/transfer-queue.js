@@ -16,11 +16,12 @@ const CONCURRENCY = 3;
 const PROGRESS_MS = 200;
 
 class TransferQueue extends EventEmitter {
-    // leftoversFile: JSON { hostId: [remote paths] }
-    constructor(leftoversFile) {
+    // leftoversFile: JSON { hostId: [remote paths] }; backups: BackupJournal
+    constructor(leftoversFile, backups = null) {
         super();
         this.jobs = [];
         this.leftoversFile = leftoversFile;
+        this.backups = backups;
     }
 
     // direction "download": remote -> local file; "upload": local file -> remote
@@ -122,7 +123,7 @@ class TransferQueue extends EventEmitter {
                 // (ssh2's default, 0666, would leave it writable by everyone under umask 0)
                 await this._pipe(job, fs.createReadStream(job.local), sftp.createWriteStream(tmp, { mode: local.mode & 0o777 }), progress);
                 // Replaces a file of the same name (plain SFTP rename would refuse it)
-                await replaceRemote(sftp, tmp, job.remote);
+                await replaceRemote(sftp, tmp, job.remote, this.backups && this.backups.forHost(job.hostId, "upload"));
             } catch (err) {
                 // Removed now if the connection is still there, otherwise at the next
                 // connection. A closed SFTP channel never answers, so this waits at most 5 s.

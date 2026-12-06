@@ -8,6 +8,19 @@ class TransfersUi {
         this.el.id = "transfers";
         document.body.append(this.el);
         window.exdex.transfers.onUpdate(list => this.render(list));
+        window.exdex.sftp.onBackups(report => this.showBackups(report));
+    }
+
+    // Backups that a dropped connection left on a server: where the original and the new
+    // content are, so the user can put them back
+    showBackups({ host, items }) {
+        const esc = window._escapeHtml;
+        const rows = items.map(i => {
+            const vars = { target: `<b>${esc(i.target)}</b>`, backup: `<b>${esc(i.backup)}</b>`, temp: i.temp ? `<b>${esc(i.temp)}</b>` : "" };
+            const key = i.replaced ? "replaced" : i.kind === "upload" ? "missingUpload" : i.temp ? "missingSaveTemp" : "missingSave";
+            return `<li>${_t(`sftpBackup.${key}`, vars)}</li>`;
+        }).join("");
+        new Modal({ type: "custom", title: esc(_t("sftpBackup.title", { host })), html: `<ul class="sftp_backups">${rows}</ul>` });
     }
 
     render(list) {

@@ -118,7 +118,8 @@ const bridge = {
         mkdir: (s, dir) => invoke("sftp:mkdir", s, dir),
         rename: (s, from, to) => invoke("sftp:rename", s, from, to),
         remove: (s, target) => invoke("sftp:remove", s, target),
-        chmod: (s, file, mode) => invoke("sftp:chmod", s, file, mode)
+        chmod: (s, file, mode) => invoke("sftp:chmod", s, file, mode),
+        onBackups: callback => listen("sftp:backups", callback)
     },
     transfers: {
         download: (s, remotePaths) => invoke("transfer:download", s, remotePaths),

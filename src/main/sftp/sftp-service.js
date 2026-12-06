@@ -31,10 +31,18 @@ function sftpOf(client) {
 
 const call = (sftp, method, ...args) => new Promise((resolve, reject) => sftp[method](...args, (err, result) => err ? reject(err) : resolve(result)));
 
+// Clean-up requests: true when done. A closed SFTP channel never answers a request, so this
+// waits at most 5 s.
+const tryCall = (sftp, method, ...args) => Promise.race([
+    call(sftp, method, ...args).then(() => true, () => false),
+    new Promise(resolve => setTimeout(() => resolve(false), 5000).unref())
+]);
+
 // Moves `from` over `to`. With the OpenSSH extension this is one atomic rename. Without
 // it, plain SFTP rename refuses an existing target, so the original is moved aside first
-// and restored if the second rename fails.
-async function replaceRemote(sftp, from, to) {
+// and restored if the second rename fails. journal (BackupJournal.forHost) records the backup
+// while it exists, so that one left by a dropped connection is reported at the next one.
+async function replaceRemote(sftp, from, to, journal = null) {
     if (typeof sftp.ext_openssh_rename === "function") {
         try {
             await call(sftp, "ext_openssh_rename", from, to);
@@ -44,21 +52,42 @@ async function replaceRemote(sftp, from, to) {
             if (!/not support|unsupported/i.test(e.message)) throw e;
         }
     }
-    const backup = `${to}.exdexex-bak`;
+    // A backup an earlier dropped connection left behind keeps its name; this one takes the next
+    let backup = `${to}.exdexex-bak`;
+    for (let i = 1; await call(sftp, "lstat", backup).then(() => true, () => false); i++) backup = `${to}.exdexex-bak-${i}`;
+    const entry = { target: to, backup, temp: from };
+    if (journal) journal.add(entry);
     let hadOriginal = true;
-    try { await call(sftp, "rename", to, backup); } catch (e) { hadOriginal = false; }
+    try {
+        await call(sftp, "rename", to, backup);
+    } catch (e) {
+        if (journal) journal.remove(entry);
+        // There is no original only when the name is free (some servers answer a plain failure
+        // instead of SSH_FX_NO_SUCH_FILE); any other refusal stops the save here
+        const free = e.code === 2 || await call(sftp, "lstat", to).then(() => false, err => err.code === 2);
+        if (!free) throw e;
+        hadOriginal = false;
+    }
     try {
         await call(sftp, "rename", from, to);
     } catch (e) {
-        if (hadOriginal) await call(sftp, "rename", backup, to).catch(() => {});
+        if (hadOriginal) {
+            const restored = await tryCall(sftp, "rename", backup, to);
+            if (restored && journal) journal.remove(entry);
+        }
         throw e;
     }
-    if (hadOriginal) await call(sftp, "unlink", backup).catch(() => {});
+    if (hadOriginal) {
+        const removed = await tryCall(sftp, "unlink", backup);
+        if (removed && journal) journal.remove(entry);
+    }
 }
 
 class SftpService {
-    constructor(client) {
+    // journal: BackupJournal.forHost(hostId, "save"), or null
+    constructor(client, journal = null) {
         this.client = client;
+        this.journal = journal;
     }
 
     sftp() {
@@ -145,9 +174,9 @@ class SftpService {
         await call(sftp, "writeFile", tmp, Buffer.isBuffer(text) ? text : Buffer.from(text, "utf8"), { mode });
         try {
             await call(sftp, "chmod", tmp, mode);
-            await replaceRemote(sftp, tmp, target);
+            await replaceRemote(sftp, tmp, target, this.journal);
         } catch (e) {
-            await call(sftp, "unlink", tmp).catch(() => {});
+            await tryCall(sftp, "unlink", tmp);
             throw e;
         }
     }

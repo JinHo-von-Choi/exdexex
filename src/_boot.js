@@ -571,6 +571,7 @@ app.on('ready', async () => {
         let first = true;
         session.provider.on("ready", () => {
             if (telemetryFocus === session.id) startTelemetry(session);
+            reportBackups(hostId, profile.label, session.provider.client);
             if (!first) {
                 // A new connection: the tunnels the lost one carried are opened again
                 tunnels.takeLost(hostId).forEach(id => startTunnel(hostId, id).catch(err => signale.warn(`Tunnel of ${profile.label}: ${err.message}`)));
@@ -588,9 +589,18 @@ app.on('ready', async () => {
     });
 
     // ---- SFTP and file transfers of SSH panes ----
-    const { SftpService } = require("./main/sftp/sftp-service.js");
+    const { SftpService, sftpOf } = require("./main/sftp/sftp-service.js");
     const { TransferQueue } = require("./main/sftp/transfer-queue.js");
-    const transfers = new TransferQueue(path.join(electron.app.getPath("userData"), "transfer-leftovers.json"));
+    const { BackupJournal } = require("./main/sftp/backup-journal.js");
+    const backups = new BackupJournal(path.join(electron.app.getPath("userData"), "sftp-backups.json"));
+    const transfers = new TransferQueue(path.join(electron.app.getPath("userData"), "transfer-leftovers.json"), backups);
+    // Backups that a dropped connection left on the server (see backup-journal.js)
+    const reportBackups = (hostId, label, client) => backups.has(hostId) && sftpOf(client)
+        .then(sftp => backups.check(hostId, sftp))
+        .then(items => {
+            if (items.length && win && !win.isDestroyed()) win.webContents.send("sftp:backups", { host: label, items });
+        })
+        .catch(err => signale.warn(`SFTP backups on ${label}: ${err.message}`));
     transfers.on("update", list => { if (win && !win.isDestroyed()) win.webContents.send("transfers", list); });
 
     const sshClientOf = sessionId => {
@@ -601,7 +611,7 @@ app.on('ready', async () => {
     const sftpHandler = (name, fn) => ipc.handle(name, async (e, sessionId, ...args) => {
         if (!fromWindow(e)) throw new Error("Not allowed");
         const session = sshClientOf(sessionId);
-        return fn(new SftpService(session.provider.client), ...args.map(a => {
+        return fn(new SftpService(session.provider.client, backups.forHost(session.meta.hostId, "save")), ...args.map(a => {
             if (typeof a !== "string" && typeof a !== "number") throw new Error("Bad argument");
             return a;
         }));
