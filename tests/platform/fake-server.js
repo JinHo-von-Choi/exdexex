@@ -20,7 +20,11 @@ function sample(n) {
 }
 
 function start() {
-    const hostKey = utils.generateKeyPairSync("ed25519").private;
+    // ssh2 now and then writes an ed25519 key that it cannot read back (about 1 in 200), so a
+    // new one is made until it can
+    let hostKey;
+    do hostKey = utils.generateKeyPairSync("ed25519").private;
+    while (utils.parseKey(hostKey) instanceof Error);
     const timers = new Set();
     const server = new Server({ hostKeys: [hostKey] }, client => {
         client.on("error", () => {});
