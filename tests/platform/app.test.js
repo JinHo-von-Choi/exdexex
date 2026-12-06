@@ -156,8 +156,15 @@ test("exDEXex on this operating system", { skip: APP ? false : "set EXDEXEX_APP"
         t.after(() => web.close());
         await new Promise(r => web.once("listening", r));
         for (const url of [`http://127.0.0.1:${web.address().port}/?secret`, "https://example.com/?secret", "exdexext://other/widgets/x.html?secret", "data:text/html,outside"]) {
-            const probe = await until("the probe widget", async () => page.frames().find(f => f.url().endsWith("probe.html")));
-            await probe.evaluate(u => { setTimeout(() => { location.href = u; }, 0); }, url);
+            // The frame of the widget placed before can still be listed for a moment after it
+            // is removed; the navigation goes to the one that is still attached
+            await until("the probe widget", async () => {
+                const probe = page.frames().filter(f => f.url().endsWith("probe.html") && !f.isDetached()).pop();
+                return probe && probe.evaluate(u => { setTimeout(() => { location.href = u; }, 0); return true; }, url).catch(e => {
+                    if (/detached/i.test(e.message)) return false;
+                    throw e;
+                });
+            });
             await delay(1500);
             const other = page.frames().filter(f => f !== page.mainFrame()).map(f => f.url()).filter(u => /example\.com|127\.0\.0\.1|^data:|other/.test(u));
             assert.deepStrictEqual(other, [], url);
