@@ -145,7 +145,7 @@
   "dependencies": {
     "@electron/rebuild": "4.2.1",
     "clean-css": "5.3.3",
-    "electron": "45.5.0",
+    "electron": "45.6.1",
     "electron-builder": "^26.18.0",
     "mime-types": "^3.0.2",
     "node-abi": "^4.43.0",
